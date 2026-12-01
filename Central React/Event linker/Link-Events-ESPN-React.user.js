@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.1
+// @version      0.0.2
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/*
@@ -636,11 +636,14 @@
                 <input type="search" aria-label="Buscar equipo" placeholder="Buscar equipo en ESPN o Flashscore" autocomplete="off">
             </div>
             <div class="les-results" id="les-game-results" role="listbox" aria-label="Partidos encontrados" hidden></div>
-            <div class="les-status" role="status" aria-live="polite"></div>
             <div class="les-current" hidden>
-                <span class="les-game"></span>
-                <button type="button" data-les-clear>Quitar enlace</button>
+                <div class="les-linked-info">
+                    <strong class="les-game"></strong>
+                    <span class="les-schedule" hidden></span>
+                </div>
+                <button type="button" data-les-clear aria-label="Quitar enlace" title="Quitar enlace">×</button>
             </div>
+            <div class="les-status" role="status" aria-live="polite"></div>
             <div class="les-warning" role="status" hidden></div>
             <div class="les-pitchers" hidden></div>
         `.trim();
@@ -655,6 +658,7 @@
         return {
             panel, sport, search, list: panel.querySelector('.les-results'), status: panel.querySelector('.les-status'),
             detail: panel.querySelector('.les-current'), game: panel.querySelector('.les-game'),
+            schedule: panel.querySelector('.les-schedule'),
             clear: panel.querySelector('[data-les-clear]'), warning: panel.querySelector('.les-warning'),
             pitchers: panel.querySelector('.les-pitchers')
         };
@@ -683,8 +687,20 @@
             #link-events-espn-react .les-option small { flex-shrink:0; font:inherit; font-size:11px; }
             #link-events-espn-react .les-status { margin-top:5px; min-height:1lh; }
             #link-events-espn-react .les-current { display:flex; gap:6px; justify-content:space-between;
-                align-items:center; margin-top:5px; font-weight:600; }
-            #link-events-espn-react .les-current button { color:#b42318; flex-shrink:0; cursor:pointer; }
+                align-items:center; margin-top:6px; padding:4px 5px 4px 8px; border:1px solid #8797b0;
+                border-radius:4px; }
+            #link-events-espn-react .les-current[data-resolved="true"] { background:#e8f5e9;
+                border-color:#b8d4be; color:#245d30; }
+            #link-events-espn-react .les-linked-info { display:flex; flex-wrap:wrap; align-items:baseline;
+                gap:2px 6px; min-width:0; overflow-wrap:anywhere; }
+            #link-events-espn-react .les-schedule { border-inline-start:1px solid #9cb5a1;
+                padding-inline-start:6px; color:#374b3b; font-variant-numeric:tabular-nums; }
+            #link-events-espn-react [data-les-clear] { display:grid; place-items:center; inline-size:26px;
+                block-size:26px; flex:none; padding:0; border:0; background:transparent; color:#a51e35;
+                font:bold 18px/1 system-ui,sans-serif; cursor:pointer; }
+            #link-events-espn-react [data-les-clear]:not(:disabled):hover { background:#f9dfe5; }
+            #link-events-espn-react [data-les-clear]:focus-visible { outline:2px solid #a51e35; }
+            #link-events-espn-react [data-les-clear]:disabled { opacity:.5; cursor:default; }
             #link-events-espn-react .les-warning { margin-top:4px; padding:4px 6px; color:#8a3310;
                 background:#fff0d6; border-radius:4px; }
             #link-events-espn-react .les-warning[data-inverted="true"] { color:#9a1b13; background:#fee1de; }
@@ -749,6 +765,14 @@
 
     function gameTime(game) {
         return [game.startTime, game.status].filter(Boolean).join(' · ');
+    }
+
+    function linkedSchedule(game) {
+        if (!game) return '';
+        const [, month, day] = (game.dateKey || '').split('-');
+        const shortDate = month && day ? Number(month) + '/' + Number(day) : '';
+        const dateAndTime = [shortDate, game.startTime].filter(Boolean).join(', ');
+        return [dateAndTime, game.status].filter(Boolean).join(' · ');
     }
 
     function renderList(session) {
@@ -914,10 +938,14 @@
         const selected = link?.id === session.selection?.id ? session.selection : null;
         const game = session.linkedGame ?? selected ?? cached;
         session.detail.hidden = !link && !clean(editor.field.value);
+        session.detail.dataset.resolved = String(Boolean(game));
         session.clear.hidden = !clean(editor.field.value) && !link;
         const source = link && readLink(editor.field.value) ? '' : 'Actual · ';
-        setText(session.game, game ? source + game.name + (gameTime(game) ? ' · ' + gameTime(game) : '') :
+        setText(session.game, game ? source + game.name :
             link ? source + link.provider + ' #' + link.id : 'Enlace en el formulario');
+        const schedule = linkedSchedule(game);
+        session.schedule.hidden = !schedule;
+        setText(session.schedule, schedule);
         const warnings = [];
         if (sourceSport && session.sport.value && sourceSport !== session.sport.value) {
             warnings.push('El enlace corresponde a ' + SPORT_LABELS[sourceSport] + '.');

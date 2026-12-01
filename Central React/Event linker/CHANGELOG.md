@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.2
+
+- Recupera el banner verde del partido vinculado con fecha y hora de inicio en Nueva York y el botón × para quitar el enlace.
+
 ## 0.0.1
 
 - Primera adaptación de Link Events ESPN 0.3.46 para el editor de Central React.
