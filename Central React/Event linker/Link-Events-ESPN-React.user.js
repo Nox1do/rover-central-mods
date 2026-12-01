@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.2
+// @version      0.0.3
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
-// @match        https://central.roversport.net/*
+// @match        https://central.roversport.net/deportes/eventos/central
 // @connect      site.api.espn.com
 // @connect      global.flashscore.ninja
 // @grant        GM_xmlhttpRequest
@@ -613,7 +613,7 @@
     }
 
     function onCentral() {
-        return location.pathname.replace(/\/$/, '') === CENTRAL_PATH;
+        return location.pathname === CENTRAL_PATH;
     }
 
     function setReactValue(field, value) {

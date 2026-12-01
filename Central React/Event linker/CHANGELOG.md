@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.3
+
+- Limita la ejecución del userscript a la ruta exacta de Central de Deportes, `/deportes/eventos/central`.
+
 ## 0.0.2
 
 - Recupera el banner verde del partido vinculado con fecha y hora de inicio en Nueva York y el botón × para quitar el enlace.
