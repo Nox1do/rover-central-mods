@@ -211,7 +211,8 @@ test('Firefox: notificación amarilla sin repetición, escalamiento rojo, persis
     assert.ok(counts.notices.every(notice => notice.timeout === 24 * 60 * 60 * 1000));
     assert.ok(counts.notices.every(notice => notice.tag?.startsWith('rs-vl-')));
     assert.equal(new Set(counts.notices.map(notice => notice.tag)).size, counts.notices.length);
-    assert.ok(counts.notices[0].title.includes('amarillo'));
+    assert.equal(counts.notices[0].title, '🟡 Posible inversión · Spread FT');
+    assert.equal(counts.notices[1].title, '🔴 Favorito invertido · Spread FT');
     assert.equal(counts.notices[0].highlight,true);
     assert.ok(counts.notices[0].text.includes('Oklahoma'));
     assert.ok(counts.notices[0].text.includes('Rover +4.5'));
@@ -227,6 +228,73 @@ test('Firefox: notificación amarilla sin repetición, escalamiento rojo, persis
   }finally{await browser.close();}
 });
 
+
+test('Firefox: desktop severity, price ranges, missing quotes and independent favorites', async () => {
+  const browser = await firefox.launch({headless: true});
+  try {
+    const page = await browser.newPage();
+    await page.route('https://roversport.net/**', route => route.fulfill({contentType: 'text/html', body: fixture}));
+    await page.goto('https://roversport.net/old.php');
+    await page.evaluate(() => {
+      window.GM_getResourceText = () => '{}';
+      window.notices = [];
+      window.GM_notification = ({title, text}) => window.notices.push({title, text});
+      window.GM_xmlhttpRequest = () => { throw Error('Unexpected network'); };
+    });
+    const marker = '    let renderScheduled = false;';
+    const setup = built.replace(marker,
+      'window.testUI={assessAll,newAlerts,updateIncidents,notifyAlerts}; state.lastStarted=Date.now();\n' + marker);
+    await page.addScriptTag({content: setup});
+    const notices = await page.evaluate(() => {
+      const {assessAll, newAlerts, updateIncidents, notifyAlerts} = window.testUI;
+      const odds = {spread: -2.5, total: 130.5, money0: -155, money1: 140, h1spread: 1.5};
+      const source = (overrides = {}) => ({odds: {...odds, ...overrides}});
+      const verify = (quotes, previous) => {
+        const record = {
+          roverId: '1', observedAt: (previous?.observedAt ?? Date.now()) + 1,
+          teams: [{name: 'Oklahoma'}, {name: 'Purdue'}], rover: odds, quotes,
+          findings: assessAll({odds}, quotes)
+        };
+        record.incidents = updateIncidents(record, previous);
+        notifyAlerts(newAlerts(record, previous).map(item => ({record, item})));
+        return record;
+      };
+      verify({espn: source({money0: -110}), flashUs: source({money0: -110}), mgm: source({money0: -115})});
+      verify({espn: source({total: 132.5}), flashUs: source({total: 133}), mgm: source({total: 133.5})});
+      verify({espn: source({spread: -4}), flashUs: source({spread: -4}), mgm: source({spread: -3.5})});
+      verify({espn: source({h1spread: 3}), dk: source({h1spread: 3}), flashUs: source({h1spread: 3}), mgm: source()});
+      const split = verify({espn: source({spread: 2.5}), flashUs: source({spread: 2.5}), mgm: source()});
+      const consensus = {espn: source({spread: 2.5}), flashUs: source({spread: 2.5})};
+      const red = verify(consensus, split);
+      verify(consensus, red);
+      verify({espn: source({money0: 120, money1: -140}), flashUs: source({money0: 120, money1: -140})});
+      verify({espn: source({spread: 2.5}), dk: source({spread: 2.5}), fox: source({spread: 2.5}), flashUs: source()});
+      const incomplete = verify({espn: source(), flashUs: source({total: null}), mgm: source({total: null})});
+      verify({espn: source(), flashUs: source({total: null}), mgm: source({total: null})}, incomplete);
+      verify({espn: source(), flashUs: source(), mgm: source()});
+      return window.notices;
+    });
+    assert.deepEqual(notices.map(notice => notice.title), [
+      '🟠 ML FT +45 · Confirmada',
+      '🟠 Total FT +2.0 a +3.0 pts · Confirmada',
+      '🟠 Spread FT -1.5 pts · Confirmada',
+      '🟠 Spread H1 +1.5 pts · Confirmada',
+      '🟡 Posible inversión · Spread FT',
+      '🔴 Favorito invertido · Spread FT',
+      '🔴 Favorito invertido · ML FT',
+      '🟡 Posible inversión · Spread FT',
+      '🔵 Datos incompletos · Total FT'
+    ]);
+    assert.equal(notices[0].text, 'Oklahoma vs. Purdue\nOklahoma · Rover -155 · 2 casas en -110');
+    assert.match(notices[1].text, /Rover 130\.5 · 3 casas en 132\.5 a 133\.5/);
+    assert.match(notices[4].text, /Casas divididas/);
+    assert.match(notices[5].text, /Rover -2\.5 · 2 casas en \+2\.5 · Falta 1 casa/);
+    assert.match(notices[7].text, /1 casa en \+2\.5 · Casas divididas · Falta 1 casa/);
+    assert.match(notices[8].text, /Rover 130\.5 · Faltan 2 casas/);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('Firefox: no launcher during loading; same size and alignment as native sports buttons across refresh', async () => {
   const browser=await firefox.launch({headless:true});
@@ -449,6 +517,6 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
     assert.equal(await article.locator('[data-period-tab="ft"]').getAttribute('aria-pressed'),'true');
     await page.evaluate(()=>{const {state,notifyAlerts}=window.testUI;const record=state.current.get('1');record.roverId='1';notifyAlerts([{record,item:record.findings.find(f=>f.field==='h1spread')}]);window.notices.at(-1).onclick()});
     assert.equal(await article.locator('[data-period-tab="h1"]').getAttribute('aria-pressed'),'true');
-    assert.ok(await page.evaluate(()=>window.notices.at(-1).text.includes('Spread H1')));
+    assert.equal(await page.evaluate(()=>window.notices.at(-1).title), '🟡 Posible inversión · Spread H1');
   }finally{await browser.close();}
 });

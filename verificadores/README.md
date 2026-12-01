@@ -1,4 +1,4 @@
-# Verificador de Lineas 0.0.13
+# Verificador de Lineas 0.0.14
 
 Userscript para Firefox y Tampermonkey en la [página pública de líneas de Rover](https://roversport.net/old.php).
 
@@ -64,6 +64,8 @@ FlashscoreUSA consulta el catálogo US/NJ (`projectId=130`, `geoIpCode=US`, `geo
 Dos controles compactos de solo icono junto a Eventos y resultados expanden o contraen los detalles de todos los eventos del filtro activo. Conservan el estado de los eventos fuera del filtro y la pestaña FT/H1 seleccionada. Los controles se deshabilitan cuando no hay eventos que expandir o contraer y tienen nombres accesibles y tooltips.
 
 ## Versiones
+
+- **0.0.14** — Resume las notificaciones de Windows con el mercado, el período, la diferencia y el rango de cuotas. 🔴 Favorito invertido confirmado, 🟠 diferencia confirmada, 🟡 por revisar y 🔵 datos incompletos. Una casa que respalda al favorito de Rover deja la inversión por revisar. Si faltan cuotas junto con una discrepancia, el aviso indica ambos hallazgos. Al pulsarlo se abre el partido y el período correspondientes.
 
 - **0.0.13** — Amplía el vencimiento de las notificaciones de escritorio de 12 segundos a 24 horas y asigna un identificador único a cada aviso.
 

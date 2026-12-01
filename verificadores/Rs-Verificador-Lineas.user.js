@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rs - Verificador de Lineas
 // @namespace    noe/roversport/verificadores
-// @version      0.0.13
+// @version      0.0.14
 // @description  Verifica Spread, Total y Moneyline FT/H1 pregame de NCAAB en Rover y exporta las líneas a Excel.
 // @author       noeg
 // @match        https://roversport.net/old.php*
@@ -538,13 +538,18 @@
     }
 
     function newAlerts(record, previous) {
-        return record.findings.filter(item => {
+        const alerts = record.findings.filter(item => {
             const prior = previous?.incidents?.[item.field];
             if (item.level === 'review') return !prior || Boolean(prior.resolvedAt) || (!prior.reviewNotifiedAt && !prior.confirmedAt);
             if (item.level !== 'confirmed') return false;
             return !prior?.confirmedAt || prior.resolvedAt || prior.direction !== item.sign
-                || (item.reversed && !prior.reversed);
+                || (item.reversed && !prior.reversed)
+                || (confirmedInversion(record, item) && !confirmedInversion(previous,
+                    previous?.findings?.find(finding => finding.field === item.field)));
         });
+        const missing = record.findings.find(missingWithRoverLine);
+        if (missing && !previous?.findings?.some(missingWithRoverLine)) alerts.push(missing);
+        return alerts;
     }
 
     function updateIncidents(record, previous) {
@@ -725,33 +730,111 @@
         }
     }
 
+    const missingWithRoverLine = item => item.level === 'missing' && isNumber(item.rover);
+
+    function booksBackingRover(record, item) {
+        const period = periodOf(item.field);
+        const moneyline = baseField(item.field).startsWith('money');
+        const original = moneyline ? favorite(scopedOdds(record.rover, period)) : Math.sign(item.rover);
+        return item.entries.some(entry => entry.counted && !entry.reversed && original === (moneyline
+            ? favorite(scopedOdds(record.quotes?.[entry.source]?.odds, period))
+            : Math.sign(entry.value)));
+    }
+
+    function confirmedInversion(record, item) {
+        return item?.level === 'confirmed' && item.sign &&
+            item.entries.filter(entry => entry.counted && entry.exceeds && entry.reversed &&
+                Math.sign(entry.delta) === item.sign).length >= 2 &&
+            !booksBackingRover(record, item);
+    }
+
+    function notificationLevel(record, item) {
+        if (!item.entries.some(entry => entry.exceeds && entry.reversed)) return item.level;
+        if (confirmedInversion(record, item)) return 'critical';
+        const agreement = item.entries.filter(entry => entry.counted && entry.exceeds && !entry.reversed &&
+            Math.sign(entry.delta) === item.sign);
+        return agreement.length >= 2 ? 'confirmed' : 'review';
+    }
+
+    function notificationContent(record, item, level) {
+        const { field, entries } = item;
+        const period = periodOf(field);
+        const base = baseField(field);
+        const moneyline = base.startsWith('money');
+        const market = (moneyline ? 'ML' : base === 'spread' ? 'Spread' : 'Total') + ' ' + period.toUpperCase();
+        const reversal = entries.some(entry => entry.exceeds && entry.reversed);
+        const showInversion = reversal && level !== 'confirmed';
+        const outliers = entries.filter(entry => entry.exceeds &&
+            (showInversion ? entry.reversed : level !== 'confirmed' || (!entry.reversed && Math.sign(entry.delta) === item.sign)));
+        const books = outliers.filter(entry => entry.counted);
+        const evidence = books.length ? books : outliers;
+        const range = (key, format) => {
+            const values = evidence.map(entry => entry[key]);
+            const low = Math.min(...values), high = Math.max(...values);
+            return low === high ? format(low) : format(low) + ' a ' + format(high);
+        };
+        const formatDelta = value => (value > 0 ? '+' : '') + (moneyline ? String(value) :
+            value.toLocaleString('en-US', { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 6 }));
+        const difference = evidence.length ? ' ' + range('delta', formatDelta) + (moneyline ? '' : ' pts') : '';
+        const title = {
+            critical: '🔴 Favorito invertido · ' + market,
+            confirmed: '🟠 ' + market + difference + ' · Confirmada',
+            review: reversal ? '🟡 Posible inversión · ' + market : '🟡 ' + market + difference + ' · Por revisar',
+            missing: '🔵 Datos incompletos · ' + market
+        }[level];
+        const team = base === 'total' ? '' : record.teams[base === 'money1' ? 1 : 0].name + ' · ';
+        const body = [team + 'Rover ' + displayValue(field, item.rover)];
+        if (evidence.length) {
+            const label = books.length === 1 ? '1 casa en ' : books.length > 1 ? books.length + ' casas en ' : 'FOX ';
+            body.push(label + range('value', value => displayValue(field, value)));
+        }
+        if (reversal && level === 'confirmed') body.push('Posible inversión en otra fuente');
+        else if (showInversion && booksBackingRover(record, item)) body.push('Casas divididas');
+        const expected = new Set(SOURCE_KEYS[period].map(source => BOOKMAKER_KEYS[source]).filter(Boolean)).size;
+        const missing = expected - entries.filter(entry => entry.counted).length;
+        if (missing > 0) body.push(missing === 1 ? 'Falta 1 casa' : 'Faltan ' + missing + ' casas');
+        else if (record.findings.some(missingWithRoverLine)) body.push('Otros datos incompletos');
+        return { title, text: record.teams.map(team => team.name).join(' vs. ') + '\n' + body.join(' · ') };
+    }
+
     function notifyAlerts(alerts) {
-        for (const level of ['confirmed', 'review']) {
-            const selected = alerts.filter(({item}) => item.level === level);
-            if (!selected.length) continue;
-            const matches = new Map();
-            for (const {record, item} of selected) {
-                if (!matches.has(record.roverId)) matches.set(record.roverId, { record, items: [] });
-                matches.get(record.roverId).items.push(item);
-            }
-            const first = matches.values().next().value;
-            const text = first.record.teams.map(team => team.name).join(' – ') + ' · ' +
-                first.items.map(item => marketLabel(item.field, first.record.teams) + ': Rover ' +
-                    displayValue(item.field, item.rover) + ' / ' +
-                    item.entries.filter(e => e.exceeds).map(e => SOURCES[e.source] + ' ' + displayValue(item.field, e.value)).join(', ')).join(' · ') +
-                (matches.size > 1 ? ' · ' + (matches.size - 1) + ' partido(s) más' : '');
+        const levels = ['critical', 'confirmed', 'review', 'missing'];
+        const matches = new Map();
+        for (const {record, item} of alerts) {
+            if (!matches.has(record.roverId)) matches.set(record.roverId, { record, items: [] });
+            matches.get(record.roverId).items.push(item);
+        }
+        const selected = [...matches.values()].map(({record, items}) => {
+            const candidates = items.every(missingWithRoverLine)
+                ? record.findings.filter(item => ['confirmed', 'review'].includes(item.level)).concat(items)
+                : items;
+            const ranked = candidates.map(item => ({item, level: notificationLevel(record, item)}))
+                .sort((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level));
+            return { record, ...ranked[0] };
+        });
+        for (const level of levels) {
+            const group = selected.filter(match => match.level === level);
+            if (!group.length) continue;
+            const {record, item} = group[0];
+            const {title, text} = notificationContent(record, item, level);
+            const more = group.length === 2 ? ' · 1 partido más' : group.length > 2 ? ' · ' + (group.length - 1) + ' partidos más' : '';
             try {
                 GM_notification({
-                    title: level === 'confirmed' ? 'Rover · Discrepancia confirmada' : 'Rover · Líneas por revisar (amarillo)',
-                    text, tag: `rs-vl-${crypto.randomUUID()}`, timeout: DAY, highlight: true, silent: false,
+                    title, text: text + more, tag: `rs-vl-${crypto.randomUUID()}`, timeout: DAY, highlight: true, silent: false,
                     onclick: () => {
                         window.focus();
-                        activeFilter = level;
-                        expandedEvents.add(first.record.roverId);
-                        selectedPeriods.set(first.record.roverId, periodOf(first.items[0].field));
+                        activeFilter = item.level;
+                        expandedEvents.add(record.roverId);
+                        selectedPeriods.set(record.roverId, periodOf(item.field));
                         openModal();
-                        const target = [...alertList.children].find(el => el.dataset.eventId === first.record.roverId);
-                        if (target) { target.open = true; target.scrollIntoView({block:'nearest'}); }
+                        const findTarget = () => [...alertList.children].find(el => el.dataset.eventId === record.roverId);
+                        let target = findTarget();
+                        if (!target) {
+                            activeFilter = 'all';
+                            render();
+                            target = findTarget();
+                        }
+                        target?.scrollIntoView({ block: 'nearest' });
                     }
                 });
             } catch (error) {
@@ -849,8 +932,7 @@
             if (!original) continue;
             const before = original < 0 ? 0 : 1, after = 1 - before;
             const evidence = [];
-            const confirmed = flags.some(f => f.level === 'confirmed' && f.sign &&
-                new Set(f.entries.filter(e => e.counted !== false && e.reversed && e.exceeds && Math.sign(e.delta) === f.sign).map(e => e.source)).size >= 2);
+            const confirmed = flags.some(flag => confirmedInversion(record, flag));
             for (const source of Object.keys(SOURCES)) {
                 const matching = flags.flatMap(f => f.entries.filter(e => e.source === source && e.reversed && e.exceeds));
                 if (!matching.length) continue;
@@ -1284,7 +1366,7 @@
     const heading = ui('div', 'tw-min-w-0');
     const title = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
     title.append(ui('h2', 'tw-m-0 tw-text-base tw-font-bold tw-text-slate-900', 'Verificador de Lineas'),
-        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.13'));
+        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.14'));
     title.firstChild.id = 'rs-vl-title';
     heading.append(title, ui('div', 'tw-mt-1 tw-text-xs tw-text-slate-500', 'NCAAB · FT + H1 · Pregame · Cada 5 min'));
     const actions = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
