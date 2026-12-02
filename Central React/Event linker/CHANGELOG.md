@@ -1,5 +1,10 @@
 # Cambios de Event linker
 
+## 0.0.7
+
+- Detecta LIDOM y LMP al abrir un partido de sus tablas en Central y carga la cartelera de cada liga desde Flashscore.
+- Verifica los enlaces de béisbol por el ID del partido y admite nombres alternativos de Flashscore para buscar y comparar la localía.
+
 ## 0.0.6
 
 - Cambia «Fútbol» por «Soccer» en el selector de deportes.

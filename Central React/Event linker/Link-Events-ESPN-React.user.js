@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.6
+// @version      0.0.7
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -24,7 +24,7 @@
     const ESPN_API = 'https://site.api.espn.com/apis/site/v2/sports';
     const SPANISH_MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
     const SPORT_LABELS = {
-        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', NHL: 'NHL',
+        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', LIDOM: 'LIDOM', LMP: 'LMP', NHL: 'NHL',
         NFL: 'NFL', NCAAF: 'CFB (NCAAF)', CFL: 'CFL (Flashscore)', SOCCER: 'Soccer'
     };
     const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -43,7 +43,12 @@
     const NCAAF_SCOREBOARD_LIMIT = 100;
     const FLASHSCORE_SIGN = 'SW9D1eZo';
     const FLASHSCORE_TIME_ZONE = 'America/Santo_Domingo';
-    const FLASHSCORE_CFL_SPORT_ID = 5;
+    const FLASHSCORE_BASEBALL_ID = 6;
+    const FLASHSCORE_LEAGUES = {
+        CFL: { sportId: 5, route: 'american-football', tournament: /^CANADA\s*:\s*CFL\b/i },
+        LIDOM: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^DOMINICAN REPUBLIC\s*:\s*LIDOM(?:\s+-\s+.+)?$/i },
+        LMP: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^MEXICO\s*:\s*LMP(?:\s+-\s+.+)?$/i }
+    };
     const SOCCER_ALL_PATH = 'soccer/all';
     const LINKED_REFRESH_DEDUPE_MS = 2000;
     // ESPN divide el football colegial en varios grupos. Consultarlos por
@@ -58,7 +63,6 @@
         NHL: 'hockey/nhl',
         NFL: 'football/nfl',
         NCAAF: 'football/college-football',
-        CFL: 'flashscore:cfl',
         SOCCER: SOCCER_ALL_PATH
     };
     const ESPN_SLUG = {
@@ -74,7 +78,7 @@
 
     function normalizeName(str) {
         if (!str) return '';
-        let s = String(str).toLowerCase();
+        let s = textKey(str);
         // "St." al inicio suele significar Saint (St. Francis/St. Louis).
         // Fuera del inicio suele significar State (Illinois St/Penn St).
         s = s.replace(/^st\.?\s+/, 'saint ');
@@ -135,18 +139,19 @@
         return Math.min(1, matches / Math.min(tokens1.length, tokens2.length));
     }
 
-    function classifyTeamOrderAgainstEspnTeams(teams, espnTeams) {
+    function classifyTeamOrder(teams, game) {
         // La alerta moderna solo es válida si Rover expone roles semánticos.
         // Las columnas legacy sin etiquetas pueden cambiar de orden visual.
         if (!teams || !teams.away || !teams.home) return 'unknown';
-        if (!espnTeams) return 'unknown';
-        const espnHome = espnTeams.home;
-        const espnAway = espnTeams.away;
-
-        const normalAwayScore = getNameMatchScore(teams.away, espnAway);
-        const normalHomeScore = getNameMatchScore(teams.home, espnHome);
-        const invertedAwayScore = getNameMatchScore(teams.away, espnHome);
-        const invertedHomeScore = getNameMatchScore(teams.home, espnAway);
+        if (!game) return 'unknown';
+        const score = (name, team) => Math.max(
+            getNameMatchScore(name, team.displayName || team.shortDisplayName || team.name),
+            getNameMatchScore(name, team.alternativeName)
+        );
+        const normalAwayScore = score(teams.away, game.awayObj);
+        const normalHomeScore = score(teams.home, game.homeObj);
+        const invertedAwayScore = score(teams.away, game.homeObj);
+        const invertedHomeScore = score(teams.home, game.awayObj);
         const normalScore = normalAwayScore + normalHomeScore;
         const invertedScore = invertedAwayScore + invertedHomeScore;
         const minimumConfidence = 0.4;
@@ -209,44 +214,46 @@
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '');
     }
-    function buildFlashscoreCflLink(fields) {
-        const eventId = String(fields.AA || '').trim();
-        const awaySlug = String(fields.WV || '').trim() || slugifyFlashscoreTeam(fields.AF);
-        const homeSlug = String(fields.WU || '').trim() || slugifyFlashscoreTeam(fields.AE);
-        const awayPublicId = String(fields.PY || '').trim();
-        const homePublicId = String(fields.PX || '').trim();
-        if (!eventId || !awaySlug || !homeSlug || !awayPublicId || !homePublicId) return '';
-        return `https://www.flashscore.com/match/american-football/${awaySlug}-${awayPublicId}/${homeSlug}-${homePublicId}/?mid=${encodeURIComponent(eventId)}`;
+    function flashscoreTeamPath(name, slug, publicId) {
+        const teamSlug = slugifyFlashscoreTeam(slug || name);
+        return teamSlug && /^[a-z0-9]+$/i.test(publicId ?? '') ? teamSlug + '-' + publicId : '';
     }
 
-    function collectCflEventsFromFeed(feedText, dateKey, targetMap) {
-        let currentTournament = '';
+    function buildFlashscoreLink(id, fields, route) {
+        const away = flashscoreTeamPath(fields.AF, fields.WV, fields.PY);
+        const home = flashscoreTeamPath(fields.AE, fields.WU, fields.PX);
+        if (!away || !home) return '';
+        const teams = route === 'baseball' ? [home, away] : [away, home];
+        return `https://www.flashscore.com/match/${route}/${teams.join('/')}/?mid=${id}`;
+    }
+
+    function collectFlashscoreGames(feedText, sportId, targetMap) {
+        const leagues = Object.entries(FLASHSCORE_LEAGUES).filter(([, league]) => league.sportId === sportId);
+        let tournament;
         String(feedText || '').split('~').forEach(rawBlock => {
             const fields = parseFlashscoreFeedBlock(rawBlock);
-            if (fields.ZA) currentTournament = String(fields.ZA).trim();
-            if (!fields.AA || !/^CANADA\s*:\s*CFL\b/i.test(currentTournament)) return;
+            if (fields.ZA) tournament = leagues.find(([, league]) => league.tournament.test(clean(fields.ZA)));
+            const id = clean(fields.AA);
+            if (!tournament || !/^[a-z0-9]+$/i.test(id)) return;
             const timestamp = Number(fields.AD);
-            if (!Number.isFinite(timestamp)) return;
-            if (dateKeyInZone(new Date(timestamp * 1000), ROVER_TIME_ZONE) !== dateKey) return;
-            const id = String(fields.AA || '').trim();
-            const home = String(fields.AE || '').replace(/\s+/g, ' ').trim();
-            const away = String(fields.AF || '').replace(/\s+/g, ' ').trim();
-            const link = buildFlashscoreCflLink(fields);
-            if (!id || !home || !away || !link) return;
+            if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+            const [sport, league] = tournament;
+            const home = clean(fields.AE);
+            const away = clean(fields.AF);
+            const link = buildFlashscoreLink(id, fields, league.route);
+            if (!home || !away || !link) return;
             const homeObj = {
                 displayName: home,
-                shortDisplayName: home,
-                name: home,
-                abbreviation: String(fields.WM || '').trim()
+                alternativeName: clean(fields.WU?.replace(/-/g, ' ')),
+                abbreviation: clean(fields.WM)
             };
             const awayObj = {
                 displayName: away,
-                shortDisplayName: away,
-                name: away,
-                abbreviation: String(fields.WN || '').trim()
+                alternativeName: clean(fields.WV?.replace(/-/g, ' ')),
+                abbreviation: clean(fields.WN)
             };
             targetMap.set(id, {
-                id,
+                id, sport,
                 name: `${away} @ ${home}`,
                 homeObj,
                 awayObj,
@@ -311,17 +318,17 @@
         });
     }
 
-    async function loadCfl(date) {
+    async function fetchFlashscoreWindow(sportId, date) {
         const today = dateKeyInZone(new Date(), FLASHSCORE_TIME_ZONE);
         const days = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
         const feeds = await Promise.allSettled([days, days - 1, days + 1].map(day => requestText(
-            'https://global.flashscore.ninja/2/x/feed/f_' + FLASHSCORE_CFL_SPORT_ID + '_' + day + '_3_en_1',
+            'https://global.flashscore.ninja/2/x/feed/f_' + sportId + '_' + day + '_3_en_1',
             { 'x-fsign': FLASHSCORE_SIGN, Accept: '*/*' }
         )));
         const games = new Map();
         let failures = 0;
         for (const feed of feeds) {
-            if (feed.status === 'fulfilled') collectCflEventsFromFeed(feed.value, date, games);
+            if (feed.status === 'fulfilled') collectFlashscoreGames(feed.value, sportId, games);
             else failures++;
         }
         if (failures === feeds.length) throw new Error('Flashscore no respondió');
@@ -399,8 +406,15 @@
 
     const dayRequests = new Map();
     const summaries = new Map();
-    const loadDay = (sport, date) => cachedRequest(dayRequests, sport + ':' + date, 60000,
-        () => sport === 'CFL' ? loadCfl(date) : loadEspnDay(sport, date));
+    const flashscoreWindows = new Map();
+    const loadFlashscoreWindow = (sportId, date) => cachedRequest(flashscoreWindows, sportId + ':' + date, 60000,
+        () => fetchFlashscoreWindow(sportId, date));
+    const loadDay = (sport, date) => cachedRequest(dayRequests, sport + ':' + date, 60000, async () => {
+        const league = FLASHSCORE_LEAGUES[sport];
+        if (!league) return loadEspnDay(sport, date);
+        const { games, partial } = await loadFlashscoreWindow(league.sportId, date);
+        return { games: games.filter(game => game.sport === sport && game.dateKey === date), partial };
+    });
 
     function readLink(value) {
         try {
@@ -414,10 +428,15 @@
                     (path.includes('college-basketball') ? 'CBB' : '');
                 return id ? { id, sport, provider: 'ESPN' } : null;
             }
-            if (/^(?:www\.)?flashscore\.(?:com|ca|co\.uk|es|de|fr|pt|nl|pl)$/i.test(url.hostname) &&
-                /\/(?:american-football|football-americano|futbol-americano)\//i.test(url.pathname)) {
+            if (/^(?:www\.)?flashscore\.(?:com|ca|co\.uk|es|de|fr|pt|nl|pl)$/i.test(url.hostname)) {
                 const id = url.searchParams.get('mid');
-                if (/^[a-z0-9]+$/i.test(id ?? '')) return { id, sport: 'CFL', provider: 'Flashscore' };
+                if (!/^[a-z0-9]+$/i.test(id ?? '')) return null;
+                if (/\/(?:american-football|football-americano|futbol-americano)\//i.test(url.pathname)) {
+                    return { id, sport: 'CFL', provider: 'Flashscore', flashscoreSportId: FLASHSCORE_LEAGUES.CFL.sportId };
+                }
+                if (/^\/match\/(?:baseball|beisbol)\//i.test(url.pathname)) {
+                    return { id, sport: '', provider: 'Flashscore', flashscoreSportId: FLASHSCORE_BASEBALL_ID };
+                }
             }
         } catch {
             // El usuario puede estar pegando o editando una URL incompleta.
@@ -768,7 +787,7 @@
     }
 
     function teamAliases(team) {
-        return [team.displayName, team.shortDisplayName, team.name, team.abbreviation, team.location, team.nickname]
+        return [team.displayName, team.shortDisplayName, team.name, team.abbreviation, team.location, team.nickname, team.alternativeName]
             .filter(Boolean).map(textKey);
     }
 
@@ -943,16 +962,20 @@
     }
 
     function linkedSport(session, link) {
-        return link.sport || (session.sport.value !== 'CFL' ? session.sport.value : '');
+        return link.sport || (link.provider === 'ESPN' && Object.hasOwn(SPORTS_API, session.sport.value) ? session.sport.value : '');
     }
 
     function renderLinked(session) {
         const editor = session.editor;
         const link = effectiveLink(session, editor);
-        const sourceSport = link && linkedSport(session, link);
-        const cached = link && sourceSport === session.sport.value ? session.games.find(game => game.id === link.id) : null;
-        const game = link && [session.linkedGame, session.selection, cached].find(candidate => candidate?.id === link.id);
-        const pending = session.summaryRequest || (sourceSport === session.sport.value && session.dayLoad);
+        const inferredSport = link && linkedSport(session, link);
+        const sameSource = inferredSport === session.sport.value || Boolean(link?.flashscoreSportId &&
+            link.flashscoreSportId === FLASHSCORE_LEAGUES[session.sport.value]?.sportId);
+        const cached = link && sameSource ? session.games.find(game => game.id === link.id) : null;
+        const game = link && [session.linkedGame, session.selection, cached].find(candidate =>
+            candidate?.id === link.id && candidate.sourceLabel === link.provider);
+        const sourceSport = game?.sport || inferredSport;
+        const pending = session.summaryRequest || (sameSource && session.dayLoad);
         const loading = Boolean(link && !game && pending);
         session.detail.hidden = !link && !clean(editor.field.value);
         session.detail.dataset.linked = String(Boolean(link));
@@ -975,9 +998,7 @@
         if (sourceSport && session.sport.value && sourceSport !== session.sport.value) {
             warnings.push('El enlace corresponde a ' + SPORT_LABELS[sourceSport] + '.');
         }
-        const linkedTeams = game?.name.match(/^(.+?) @ (.+)$/);
-        const order = classifyTeamOrderAgainstEspnTeams(editor.teams,
-            linkedTeams ? { away: linkedTeams[1], home: linkedTeams[2] } : null);
+        const order = classifyTeamOrder(editor.teams, game);
         if (order === 'inverted') warnings.push('Orden invertido: visitante y local no coinciden con ' + game.sourceLabel + '.');
         if (game?.dateKey && editor.date && game.dateKey !== editor.date) {
             warnings.push('Fecha distinta: Central ' + editor.date + ' · ' + game.sourceLabel + ' ' + game.dateKey + '.');
@@ -1001,15 +1022,19 @@
     function updateLinked(session) {
         const link = effectiveLink(session, session.editor);
         const sport = link && linkedSport(session, link);
-        const key = sport ? sport + ':' + link.id + (sport === 'CFL' ? ':' + session.editor.date : '') : '';
+        const { date } = session.editor;
+        const flashscoreId = link?.flashscoreSportId;
+        const key = flashscoreId ? 'Flashscore:' + flashscoreId + ':' + date + ':' + link.id :
+            (sport ? sport + ':' + link.id : '');
         if (key !== session.linkKey) {
             session.linkKey = key;
             session.linkedGame = null;
-            const request = sport === 'CFL' && session.editor.date
-                ? loadDay(sport, session.editor.date).then(({ games }) => games.find(game => game.id === link.id))
-                : sport && sport !== 'CFL'
-                    ? cachedRequest(summaries, key, LINKED_REFRESH_DEDUPE_MS, () => loadSummary(sport, link.id))
-                    : null;
+            let request = null;
+            if (flashscoreId && date) {
+                request = loadFlashscoreWindow(flashscoreId, date).then(({ games }) => games.find(game => game.id === link.id));
+            } else if (!flashscoreId && sport) {
+                request = cachedRequest(summaries, key, LINKED_REFRESH_DEDUPE_MS, () => loadSummary(sport, link.id));
+            }
             session.summaryRequest = request;
             const finish = game => {
                 if (active !== session || session.linkKey !== key || session.summaryRequest !== request) return;

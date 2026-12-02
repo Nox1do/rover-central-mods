@@ -2,7 +2,7 @@
 
 Link Events ESPN React funciona en el editor de eventos de [Central de Deportes](https://central.roversport.net/deportes/eventos/central) con Firefox y Tampermonkey. [Instalar o actualizar la versión vigente](https://raw.githubusercontent.com/Nox1do/rover-central-mods/main/Central%20React/Event%20linker/Link-Events-ESPN-React.user.js).
 
-El buscador aparece al pulsar **Editar**. Usa ESPN para las ligas compatibles y Flashscore para CFL. Después de colocar o quitar un enlace, pulsa **Guardar cambios** en Central para aplicarlo.
+El buscador aparece al pulsar **Editar**. Usa Flashscore para **CFL**, **LIDOM** y **LMP**, y ESPN para las demás ligas compatibles. Después de colocar o quitar un enlace, pulsa **Guardar cambios** en Central para aplicarlo.
 
 ## Control de versiones
 
