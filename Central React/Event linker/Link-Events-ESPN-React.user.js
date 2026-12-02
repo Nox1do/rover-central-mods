@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.10
+// @version      0.0.11
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -25,7 +25,8 @@
     const ESPN_API = 'https://site.api.espn.com/apis/site/v2/sports';
     const SPANISH_MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
     const SPORT_LABELS = {
-        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', LIDOM: 'LIDOM', LMP: 'LMP', LVBP: 'LVBP', NHL: 'NHL',
+        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', IBB: 'EuroLeague (IBB)',
+        MLB: 'MLB', LIDOM: 'LIDOM', LMP: 'LMP', LVBP: 'LVBP', NHL: 'NHL',
         NFL: 'NFL', NCAAF: 'CFB (NCAAF)', CFL: 'CFL (Flashscore)', SOCCER: 'Soccer'
     };
     const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -44,9 +45,35 @@
     const NCAAF_SCOREBOARD_LIMIT = 100;
     const FLASHSCORE_SIGN = 'SW9D1eZo';
     const FLASHSCORE_TIME_ZONE = 'America/Santo_Domingo';
+    const FLASHSCORE_BASKETBALL_ID = 3;
     const FLASHSCORE_BASEBALL_ID = 6;
     const FLASHSCORE_LEAGUES = {
         CFL: { sportId: 5, route: 'american-football', tournament: /^CANADA\s*:\s*CFL\b/i },
+        IBB: {
+            sportId: FLASHSCORE_BASKETBALL_ID, route: 'basketball', tournament: /^EUROPE\s*:\s*EUROLEAGUE(?:\s+-\s+.+)?$/i,
+            roverTeamAliases: {
+                ny4KlAOf: ['Anadolu Efes', '12374'],
+                EDQLcAfL: ['Barcelona', '11984'],
+                '8zQPdU9R': ['Baskonia Vitoria-Gas', 'Baskonia Vitoria-Gasteiz', '17251'],
+                '6LstMRPo': ['Bayern Munich', '19274'],
+                hE4Gkj9l: ['F Besiktas', '11555'],
+                '6uAuZ6Pt': ['Crvena Zvezda', '16387'],
+                b7EUA43e: ['BC Dubai', '16177'],
+                rDhoZR1l: ['Fenerbahce', '12033'],
+                x0WjVzjP: ['Hapoel Tel Aviv', '17902'],
+                KrXB5aC1: ['Lyon-Villeurbanne', 'ASVEL', '11794'],
+                nLuro05B: ['Maccabi Tel Aviv', '12413'],
+                tUT82gR9: ['Olimpia Milano', '11734'],
+                ptNXXDf6: ['Olympiacos', '16954'],
+                bqRyXX9C: ['Panathinaikos', '12362'],
+                CdCP6AWf: ['Paris Basketball', '14168'],
+                GAiz1YL6: ['Partizan', '19587'],
+                MP6gLUO7: ['Real Madrid', '16151'],
+                '6w8lqYGE': ['Valencia Basket', '17992'],
+                YwDFycYd: ['Virtus Bologna', '11252'],
+                '6JbDYvUs': ['Zalgiris', '13551']
+            }
+        },
         LIDOM: {
             sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^DOMINICAN REPUBLIC\s*:\s*LIDOM(?:\s+-\s+.+)?$/i,
             roverTeamAliases: {
@@ -242,7 +269,7 @@
         const away = flashscoreTeamPath(fields.AF, fields.WV, fields.PY);
         const home = flashscoreTeamPath(fields.AE, fields.WU, fields.PX);
         if (!away || !home) return '';
-        const teams = route === 'baseball' ? [home, away] : [away, home];
+        const teams = route === 'american-football' ? [away, home] : [home, away];
         return `https://www.flashscore.com/match/${route}/${teams.join('/')}/?mid=${id}`;
     }
 
@@ -478,6 +505,9 @@
                 if (/^\/match\/(?:baseball|beisbol)\//i.test(url.pathname)) {
                     return { id, sport: '', provider: 'Flashscore', flashscoreSportId: FLASHSCORE_BASEBALL_ID };
                 }
+                if (/^\/(?:match|partido)\/(?:basketball|baloncesto)\//i.test(url.pathname)) {
+                    return { id, sport: '', provider: 'Flashscore', flashscoreSportId: FLASHSCORE_BASKETBALL_ID };
+                }
             }
         } catch {
             // El usuario puede estar pegando o editando una URL incompleta.
@@ -511,6 +541,7 @@
     function leagueCode(value) {
         const key = textKey(value).replace(/[-_.]/g, ' ').replace(/\s+/g, ' ');
         if (/^(?:CBB|NCAAB|NCAAM|NCAA(?: MEN(?:'S)?)?|COLLEGE BASKETBALL|MEN'S COLLEGE BASKETBALL)$/i.test(key)) return 'CBB';
+        if (/^(?:EURO ?LEAGUE|EUROLIGA)$/i.test(key)) return 'IBB';
         if (/^(?:CFB|NCAAF|COLLEGE FOOTBALL|FOOTBALL COLEGIAL|FUTBOL AMERICANO (?:COLEGIAL|UNIVERSITARIO))(?:\s+(?:FBS|FCS))?$/i.test(key)) return 'NCAAF';
         if (/^(?:CFL|CANADA CFL|CANADIAN FOOTBALL)$/i.test(key)) return 'CFL';
         if (/^(?:SOCCER|FUTBOL|(?:FOOTBALL|FUTBOL) SOCCER)$/i.test(key)) return 'SOCCER';

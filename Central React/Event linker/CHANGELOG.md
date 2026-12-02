@@ -1,5 +1,10 @@
 # Cambios de Event linker
 
+## 0.0.11
+
+- Detecta IBB en Central y muestra su calendario de EuroLeague desde Flashscore.
+- Permite buscar por nombre o código de Rover para los 20 equipos. Verifica los enlaces por partido y conserva las alertas de fecha, hora y localía.
+
 ## 0.0.10
 
 - Activa el panel al llegar a Central de Deportes mediante navegación interna. El panel y las consultas se habilitan únicamente en `/deportes/eventos/central`.
