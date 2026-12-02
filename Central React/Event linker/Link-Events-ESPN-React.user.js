@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.5
+// @version      0.0.6
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -25,7 +25,7 @@
     const SPANISH_MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
     const SPORT_LABELS = {
         CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', NHL: 'NHL',
-        NFL: 'NFL', NCAAF: 'CFB (NCAAF)', CFL: 'CFL (Flashscore)', SOCCER: 'Fútbol'
+        NFL: 'NFL', NCAAF: 'CFB (NCAAF)', CFL: 'CFL (Flashscore)', SOCCER: 'Soccer'
     };
     const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
     const textKey = value => clean(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

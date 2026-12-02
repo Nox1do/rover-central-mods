@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.6
+
+- Cambia «Fútbol» por «Soccer» en el selector de deportes.
+
 ## 0.0.5
 
 - Muestra un aro de carga centrado sobre el fondo verde mientras se consulta el partido vinculado. Al recibir los datos, aparecen los equipos y el horario.
