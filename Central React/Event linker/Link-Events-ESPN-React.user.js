@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.8
+// @version      0.0.9
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -46,14 +46,27 @@
     const FLASHSCORE_BASEBALL_ID = 6;
     const FLASHSCORE_LEAGUES = {
         CFL: { sportId: 5, route: 'american-football', tournament: /^CANADA\s*:\s*CFL\b/i },
-        LIDOM: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^DOMINICAN REPUBLIC\s*:\s*LIDOM(?:\s+-\s+.+)?$/i },
+        LIDOM: {
+            sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^DOMINICAN REPUBLIC\s*:\s*LIDOM(?:\s+-\s+.+)?$/i,
+            roverTeamAliases: {
+                IJANR5UH: ['Aguilas Cibaeñas', 'Aguilas', 'AC'],
+                AFYjAwap: ['Estrellas Orientales', 'Estrellas', 'EO'],
+                OIxe9cEj: ['Gigantes Cibao', 'Gigantes', 'Gigante Cibao', 'Gigante', 'GC'],
+                UuunYtii: ['Leones Escogido', 'Escogido', 'LE'],
+                '8WwjX06c': ['Tigres Licey', 'Licey', 'TL'],
+                x6rfWKL3: ['Toros Este', 'Toros', 'TE']
+            }
+        },
         LMP: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^MEXICO\s*:\s*LMP(?:\s+-\s+.+)?$/i },
         LVBP: {
             sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^VENEZUELA\s*:\s*LVBP(?:\s+-\s+.+)?$/i,
-            roverTeamNames: { UmJG0WQf: 'La Guaria' }
+            roverTeamAliases: { UmJG0WQf: ['La Guaria'] }
         }
     };
     const SOCCER_ALL_PATH = 'soccer/all';
+    const LIDOM_GAME_PREFIX = /^g([12])(?:[\s_-]+|$)/i;
+    const LIDOM_ABBREVIATIONS = new Set(Object.values(FLASHSCORE_LEAGUES.LIDOM.roverTeamAliases)
+        .flat().filter(alias => /^[A-Z]{2}$/.test(alias)).map(textKey));
     const LINKED_REFRESH_DEDUPE_MS = 2000;
     // ESPN divide el football colegial en varios grupos. Consultarlos por
     // separado y deduplicar evita perder FBS, FCS o juegos de divisiones
@@ -148,11 +161,11 @@
         // Las columnas legacy sin etiquetas pueden cambiar de orden visual.
         if (!teams || !teams.away || !teams.home) return 'unknown';
         if (!game) return 'unknown';
-        const score = (name, team) => Math.max(
-            getNameMatchScore(name, team.displayName || team.shortDisplayName || team.name),
-            getNameMatchScore(name, team.alternativeName),
-            getNameMatchScore(name, team.roverName)
-        );
+        const score = (name, team) => {
+            const roverName = game.sport === 'LIDOM' ? clean(name).replace(LIDOM_GAME_PREFIX, '') : name;
+            const names = [team.displayName || team.shortDisplayName || team.name, team.alternativeName, ...(team.roverAliases ?? [])];
+            return Math.max(...names.map(candidate => getNameMatchScore(roverName, candidate)));
+        };
         const normalAwayScore = score(teams.away, game.awayObj);
         const normalHomeScore = score(teams.home, game.homeObj);
         const invertedAwayScore = score(teams.away, game.homeObj);
@@ -232,6 +245,13 @@
         return `https://www.flashscore.com/match/${route}/${teams.join('/')}/?mid=${id}`;
     }
 
+    function flashscoreTeam(name, slug, abbreviation, publicId, league) {
+        return {
+            displayName: name, publicId, alternativeName: clean(slug?.replace(/-/g, ' ')),
+            abbreviation: clean(abbreviation), roverAliases: league.roverTeamAliases?.[publicId] ?? []
+        };
+    }
+
     function collectFlashscoreGames(feedText, sportId, targetMap) {
         const leagues = Object.entries(FLASHSCORE_LEAGUES).filter(([, league]) => league.sportId === sportId);
         let tournament;
@@ -247,18 +267,8 @@
             const away = clean(fields.AF);
             const link = buildFlashscoreLink(id, fields, league.route);
             if (!home || !away || !link) return;
-            const homeObj = {
-                displayName: home,
-                alternativeName: clean(fields.WU?.replace(/-/g, ' ')),
-                abbreviation: clean(fields.WM),
-                roverName: league.roverTeamNames?.[fields.PX]
-            };
-            const awayObj = {
-                displayName: away,
-                alternativeName: clean(fields.WV?.replace(/-/g, ' ')),
-                abbreviation: clean(fields.WN),
-                roverName: league.roverTeamNames?.[fields.PY]
-            };
+            const homeObj = flashscoreTeam(home, fields.WU, fields.WM, fields.PX, league);
+            const awayObj = flashscoreTeam(away, fields.WV, fields.WN, fields.PY, league);
             targetMap.set(id, {
                 id, sport,
                 name: `${away} @ ${home}`,
@@ -272,6 +282,27 @@
                 homePitcher: null
             });
         });
+    }
+
+    function markLidomDoubleheaders(games) {
+        const series = new Map();
+        for (const game of games) {
+            if (game.sport !== 'LIDOM' || !game.dateKey) continue;
+            const pair = [game.awayObj.publicId, game.homeObj.publicId].sort().join(':');
+            const key = game.dateKey + ':' + pair;
+            if (!series.has(key)) series.set(key, []);
+            series.get(key).push(game);
+        }
+        for (const pair of series.values()) {
+            if (pair.length === 1) continue;
+            // El feed ya está ordenado por hora. Si hay empate o más de dos, conserva los IDs sin asignar G1/G2.
+            if (pair.length === 2 && pair[0].timestamp < pair[1].timestamp) {
+                pair[0].doubleheaderGame = 1;
+                pair[1].doubleheaderGame = 2;
+            } else {
+                for (const game of pair) game.doubleheaderGame = 0;
+            }
+        }
     }
 
     function dateKeyInZone(date, timeZone) {
@@ -339,7 +370,9 @@
             else failures++;
         }
         if (failures === feeds.length) throw new Error('Flashscore no respondió');
-        return { games: [...games.values()].sort((a, b) => a.timestamp - b.timestamp), partial: failures > 0 };
+        const ordered = [...games.values()].sort((a, b) => a.timestamp - b.timestamp);
+        if (sportId === FLASHSCORE_BASEBALL_ID) markLidomDoubleheaders(ordered);
+        return { games: ordered, partial: failures > 0 };
     }
 
     async function loadEspnDay(sport, date) {
@@ -795,31 +828,43 @@
 
     function teamAliases(team) {
         return [team.displayName, team.shortDisplayName, team.name, team.abbreviation, team.location, team.nickname,
-            team.alternativeName, team.roverName]
+            team.alternativeName, ...(team.roverAliases ?? [])]
             .filter(Boolean).map(textKey);
     }
 
-    function filteredGames(games, input) {
+    function filteredGames(games, input, sport) {
         const query = textKey(input);
         if (!query) return games;
-        return games.filter(game => query.split(/\s+/).every(token =>
-            teamAliases(game.awayObj).concat(teamAliases(game.homeObj)).some(name => name.includes(token))));
+        const prefix = sport === 'LIDOM' ? query.match(LIDOM_GAME_PREFIX) : null;
+        const slot = prefix ? Number(prefix[1]) : null;
+        const terms = (prefix ? query.slice(prefix[0].length) : query).split(/\s+/).filter(Boolean);
+        return games.filter(game => {
+            if (slot && game.doubleheaderGame !== slot) return false;
+            const names = teamAliases(game.awayObj).concat(teamAliases(game.homeObj));
+            return terms.every(token => sport === 'LIDOM' && LIDOM_ABBREVIATIONS.has(token)
+                ? names.includes(token) : names.some(name => name.includes(token)));
+        });
+    }
+
+    function doubleheaderLabel(game) {
+        if (game.doubleheaderGame === 0) return 'ID ' + game.id;
+        return game.doubleheaderGame ? 'G' + game.doubleheaderGame : '';
     }
 
     function gameTime(game) {
-        return [game.startTime, game.status].filter(Boolean).join(' · ');
+        return [game.startTime, doubleheaderLabel(game), game.status].filter(Boolean).join(' · ');
     }
 
-    function linkedSchedule(dateKey, startTime, status) {
+    function linkedSchedule(dateKey, startTime, status, gameLabel) {
         const [, month, day] = (dateKey || '').split('-');
         const shortDate = month && day ? Number(month) + '/' + Number(day) : '';
         const dateAndTime = [shortDate, startTime].filter(Boolean).join(', ');
-        return [dateAndTime, status].filter(Boolean).join(' · ');
+        return [dateAndTime, gameLabel, status].filter(Boolean).join(' · ');
     }
 
     function renderList(session) {
         if (!session.listOpen) return;
-        session.filtered = filteredGames(session.games, session.search.value);
+        session.filtered = filteredGames(session.games, session.search.value, session.sport.value);
         if (session.index >= session.filtered.length) session.index = -1;
         const fragment = document.createDocumentFragment();
         session.filtered.forEach((game, index) => {
@@ -996,7 +1041,7 @@
         const title = link ? game?.name || editorName || link.provider + ' #' + link.id : 'Enlace en el formulario';
         const prefix = link && !readLink(editor.field.value) ? 'Actual · ' : '';
         setText(session.game, prefix + title);
-        const schedule = game ? linkedSchedule(game.dateKey, game.startTime, game.status) :
+        const schedule = game ? linkedSchedule(game.dateKey, game.startTime, game.status, doubleheaderLabel(game)) :
             (link ? linkedSchedule(editor.date, editor.time) : '');
         session.schedule.hidden = !schedule;
         setText(session.schedule, schedule);
@@ -1008,6 +1053,12 @@
         }
         const order = classifyTeamOrder(editor.teams, game);
         if (order === 'inverted') warnings.push('Orden invertido: visitante y local no coinciden con ' + game.sourceLabel + '.');
+        if (game?.doubleheaderGame && order !== 'unknown' && game.dateKey === editor.date) {
+            const roverSlot = [teams.away, teams.home].some(name => clean(name).match(LIDOM_GAME_PREFIX)?.[1] === '2') ? 2 : 1;
+            if (roverSlot !== game.doubleheaderGame) {
+                warnings.push('Juego distinto: Central G' + roverSlot + ' · Flashscore G' + game.doubleheaderGame + '.');
+            }
+        }
         if (game?.dateKey && editor.date && game.dateKey !== editor.date) {
             warnings.push('Fecha distinta: Central ' + editor.date + ' · ' + game.sourceLabel + ' ' + game.dateKey + '.');
         }

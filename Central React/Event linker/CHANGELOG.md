@@ -1,5 +1,10 @@
 # Cambios de Event linker
 
+## 0.0.9
+
+- Vincula los nombres y abreviaturas de los seis equipos de LIDOM en Central con sus IDs de Flashscore, incluidas las variantes con prefijo G2.
+- Distingue G1 y G2 por hora entre los mismos equipos en la misma fecha. Cada partido conserva su propio enlace. Si comparten hora o aparecen más de dos, muestra los IDs de Flashscore para identificarlos.
+
 ## 0.0.8
 
 - Detecta la LVBP de Venezuela y carga sus partidos desde Flashscore. Reconoce «La Guaria» de Central como La Guaira.

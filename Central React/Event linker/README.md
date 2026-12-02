@@ -4,6 +4,8 @@ Link Events ESPN React funciona en el editor de eventos de [Central de Deportes]
 
 El buscador aparece al pulsar **Editar**. Usa Flashscore para **CFL**, **LIDOM**, **LMP** y **LVBP**, y ESPN para las demás ligas compatibles. Después de colocar o quitar un enlace, pulsa **Guardar cambios** en Central para aplicarlo.
 
+En LIDOM puedes buscar por nombres y abreviaturas de Central, como `GC` o `Tigres Licey`. Si Flashscore lista dos partidos entre los mismos equipos en la misma fecha con horas distintas, el primero aparece como **G1** y el segundo como **G2**. Puedes filtrar escribiendo `G2-Gigante Cibao`. Si el horario deja el orden sin resolver, la lista muestra los IDs de Flashscore para distinguir los partidos.
+
 ## Control de versiones
 
 | Archivo | Función |
