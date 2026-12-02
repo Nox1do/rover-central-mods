@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.7
+// @version      0.0.8
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -24,7 +24,7 @@
     const ESPN_API = 'https://site.api.espn.com/apis/site/v2/sports';
     const SPANISH_MONTHS = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
     const SPORT_LABELS = {
-        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', LIDOM: 'LIDOM', LMP: 'LMP', NHL: 'NHL',
+        CBB: 'CBB (NCAA)', WNBA: 'WNBA', NBA: 'NBA', MLB: 'MLB', LIDOM: 'LIDOM', LMP: 'LMP', LVBP: 'LVBP', NHL: 'NHL',
         NFL: 'NFL', NCAAF: 'CFB (NCAAF)', CFL: 'CFL (Flashscore)', SOCCER: 'Soccer'
     };
     const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -47,7 +47,11 @@
     const FLASHSCORE_LEAGUES = {
         CFL: { sportId: 5, route: 'american-football', tournament: /^CANADA\s*:\s*CFL\b/i },
         LIDOM: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^DOMINICAN REPUBLIC\s*:\s*LIDOM(?:\s+-\s+.+)?$/i },
-        LMP: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^MEXICO\s*:\s*LMP(?:\s+-\s+.+)?$/i }
+        LMP: { sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^MEXICO\s*:\s*LMP(?:\s+-\s+.+)?$/i },
+        LVBP: {
+            sportId: FLASHSCORE_BASEBALL_ID, route: 'baseball', tournament: /^VENEZUELA\s*:\s*LVBP(?:\s+-\s+.+)?$/i,
+            roverTeamNames: { UmJG0WQf: 'La Guaria' }
+        }
     };
     const SOCCER_ALL_PATH = 'soccer/all';
     const LINKED_REFRESH_DEDUPE_MS = 2000;
@@ -146,7 +150,8 @@
         if (!game) return 'unknown';
         const score = (name, team) => Math.max(
             getNameMatchScore(name, team.displayName || team.shortDisplayName || team.name),
-            getNameMatchScore(name, team.alternativeName)
+            getNameMatchScore(name, team.alternativeName),
+            getNameMatchScore(name, team.roverName)
         );
         const normalAwayScore = score(teams.away, game.awayObj);
         const normalHomeScore = score(teams.home, game.homeObj);
@@ -245,12 +250,14 @@
             const homeObj = {
                 displayName: home,
                 alternativeName: clean(fields.WU?.replace(/-/g, ' ')),
-                abbreviation: clean(fields.WM)
+                abbreviation: clean(fields.WM),
+                roverName: league.roverTeamNames?.[fields.PX]
             };
             const awayObj = {
                 displayName: away,
                 alternativeName: clean(fields.WV?.replace(/-/g, ' ')),
-                abbreviation: clean(fields.WN)
+                abbreviation: clean(fields.WN),
+                roverName: league.roverTeamNames?.[fields.PY]
             };
             targetMap.set(id, {
                 id, sport,
@@ -787,7 +794,8 @@
     }
 
     function teamAliases(team) {
-        return [team.displayName, team.shortDisplayName, team.name, team.abbreviation, team.location, team.nickname, team.alternativeName]
+        return [team.displayName, team.shortDisplayName, team.name, team.abbreviation, team.location, team.nickname,
+            team.alternativeName, team.roverName]
             .filter(Boolean).map(textKey);
     }
 

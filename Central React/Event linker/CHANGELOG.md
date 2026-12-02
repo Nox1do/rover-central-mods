@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.8
+
+- Detecta la LVBP de Venezuela y carga sus partidos desde Flashscore. Reconoce «La Guaria» de Central como La Guaira.
+
 ## 0.0.7
 
 - Detecta LIDOM y LMP al abrir un partido de sus tablas en Central y carga la cartelera de cada liga desde Flashscore.
