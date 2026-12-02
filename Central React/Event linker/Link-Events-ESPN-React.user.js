@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.3
+// @version      0.0.4
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -640,6 +640,7 @@
                 <div class="les-linked-info">
                     <strong class="les-game"></strong>
                     <span class="les-schedule" hidden></span>
+                    <small class="les-verification" role="status"></small>
                 </div>
                 <button type="button" data-les-clear aria-label="Quitar enlace" title="Quitar enlace">×</button>
             </div>
@@ -658,7 +659,7 @@
         return {
             panel, sport, search, list: panel.querySelector('.les-results'), status: panel.querySelector('.les-status'),
             detail: panel.querySelector('.les-current'), game: panel.querySelector('.les-game'),
-            schedule: panel.querySelector('.les-schedule'),
+            schedule: panel.querySelector('.les-schedule'), verification: panel.querySelector('.les-verification'),
             clear: panel.querySelector('[data-les-clear]'), warning: panel.querySelector('.les-warning'),
             pitchers: panel.querySelector('.les-pitchers')
         };
@@ -689,12 +690,13 @@
             #link-events-espn-react .les-current { display:flex; gap:6px; justify-content:space-between;
                 align-items:center; margin-top:6px; padding:4px 5px 4px 8px; border:1px solid #8797b0;
                 border-radius:4px; }
-            #link-events-espn-react .les-current[data-resolved="true"] { background:#e8f5e9;
+            #link-events-espn-react .les-current[data-linked="true"] { background:#e8f5e9;
                 border-color:#b8d4be; color:#245d30; }
             #link-events-espn-react .les-linked-info { display:flex; flex-wrap:wrap; align-items:baseline;
                 gap:2px 6px; min-width:0; overflow-wrap:anywhere; }
             #link-events-espn-react .les-schedule { border-inline-start:1px solid #9cb5a1;
                 padding-inline-start:6px; color:#374b3b; font-variant-numeric:tabular-nums; }
+            #link-events-espn-react .les-verification { color:#374b3b; font-size:11px; }
             #link-events-espn-react [data-les-clear] { display:grid; place-items:center; inline-size:26px;
                 block-size:26px; flex:none; padding:0; border:0; background:transparent; color:#a51e35;
                 font:bold 18px/1 system-ui,sans-serif; cursor:pointer; }
@@ -767,12 +769,11 @@
         return [game.startTime, game.status].filter(Boolean).join(' · ');
     }
 
-    function linkedSchedule(game) {
-        if (!game) return '';
-        const [, month, day] = (game.dateKey || '').split('-');
+    function linkedSchedule(dateKey, startTime, status) {
+        const [, month, day] = (dateKey || '').split('-');
         const shortDate = month && day ? Number(month) + '/' + Number(day) : '';
-        const dateAndTime = [shortDate, game.startTime].filter(Boolean).join(', ');
-        return [dateAndTime, game.status].filter(Boolean).join(' · ');
+        const dateAndTime = [shortDate, startTime].filter(Boolean).join(', ');
+        return [dateAndTime, status].filter(Boolean).join(' · ');
     }
 
     function renderList(session) {
@@ -918,6 +919,7 @@
             session.dayLoaded = Date.now() - 55000;
             setText(session.status, error.message);
             renderList(session);
+            renderLinked(session);
         });
     }
 
@@ -935,17 +937,21 @@
         const link = effectiveLink(session, editor);
         const sourceSport = link && linkedSport(session, link);
         const cached = link && sourceSport === session.sport.value ? session.games.find(game => game.id === link.id) : null;
-        const selected = link?.id === session.selection?.id ? session.selection : null;
-        const game = session.linkedGame ?? selected ?? cached;
+        const game = link && [session.linkedGame, session.selection, cached].find(candidate => candidate?.id === link.id);
         session.detail.hidden = !link && !clean(editor.field.value);
-        session.detail.dataset.resolved = String(Boolean(game));
-        session.clear.hidden = !clean(editor.field.value) && !link;
-        const source = link && readLink(editor.field.value) ? '' : 'Actual · ';
-        setText(session.game, game ? source + game.name :
-            link ? source + link.provider + ' #' + link.id : 'Enlace en el formulario');
-        const schedule = linkedSchedule(game);
+        session.detail.dataset.linked = String(Boolean(link));
+        const teams = editor.teams;
+        const editorName = teams && teams.away + ' @ ' + teams.home;
+        const title = link ? game?.name || editorName || link.provider + ' #' + link.id : 'Enlace en el formulario';
+        const prefix = link && !readLink(editor.field.value) ? 'Actual · ' : '';
+        setText(session.game, prefix + title);
+        const schedule = game ? linkedSchedule(game.dateKey, game.startTime, game.status) :
+            (link ? linkedSchedule(editor.date, editor.time) : '');
         session.schedule.hidden = !schedule;
         setText(session.schedule, schedule);
+        const pending = session.summaryRequest || (sourceSport === session.sport.value && session.dayLoad);
+        const verification = link && !game ? (pending ? 'Central · verificando…' : 'Central · sin confirmar') : '';
+        setText(session.verification, verification);
         const warnings = [];
         if (sourceSport && session.sport.value && sourceSport !== session.sport.value) {
             warnings.push('El enlace corresponde a ' + SPORT_LABELS[sourceSport] + '.');
@@ -985,12 +991,14 @@
                 : sport && sport !== 'CFL'
                     ? cachedRequest(summaries, key, LINKED_REFRESH_DEDUPE_MS, () => loadSummary(sport, link.id))
                     : null;
-            request?.then(game => {
+            session.summaryRequest = request;
+            const finish = game => {
                 if (active !== session || session.linkKey !== key || session.summaryRequest !== request) return;
+                session.summaryRequest = null;
                 session.linkedGame = game ?? null;
                 renderLinked(session);
-            }, () => {});
-            session.summaryRequest = request;
+            };
+            request?.then(finish, () => finish(null));
         }
         renderLinked(session);
     }

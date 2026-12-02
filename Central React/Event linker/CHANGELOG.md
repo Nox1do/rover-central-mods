@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.4
+
+- Muestra el banner desde que se abre el editor con un enlace reconocido. Presenta los datos de Central mientras consulta la fuente.
+
 ## 0.0.3
 
 - Limita la ejecución del userscript a la ruta exacta de Central de Deportes, `/deportes/eventos/central`.
