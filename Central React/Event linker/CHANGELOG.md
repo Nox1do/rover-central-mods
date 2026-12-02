@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.5
+
+- Muestra un aro de carga centrado sobre el fondo verde mientras se consulta el partido vinculado. Al recibir los datos, aparecen los equipos y el horario.
+
 ## 0.0.4
 
 - Muestra el banner desde que se abre el editor con un enlace reconocido. Presenta los datos de Central mientras consulta la fuente.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.4
+// @version      0.0.5
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -637,6 +637,10 @@
             </div>
             <div class="les-results" id="les-game-results" role="listbox" aria-label="Partidos encontrados" hidden></div>
             <div class="les-current" hidden>
+                <div class="les-linked-loading" role="status" hidden>
+                    <span class="les-spinner" aria-hidden="true"></span>
+                    <span class="les-screen-reader">Consultando el enlace…</span>
+                </div>
                 <div class="les-linked-info">
                     <strong class="les-game"></strong>
                     <span class="les-schedule" hidden></span>
@@ -659,6 +663,7 @@
         return {
             panel, sport, search, list: panel.querySelector('.les-results'), status: panel.querySelector('.les-status'),
             detail: panel.querySelector('.les-current'), game: panel.querySelector('.les-game'),
+            loading: panel.querySelector('.les-linked-loading'), linkedInfo: panel.querySelector('.les-linked-info'),
             schedule: panel.querySelector('.les-schedule'), verification: panel.querySelector('.les-verification'),
             clear: panel.querySelector('[data-les-clear]'), warning: panel.querySelector('.les-warning'),
             pitchers: panel.querySelector('.les-pitchers')
@@ -692,6 +697,15 @@
                 border-radius:4px; }
             #link-events-espn-react .les-current[data-linked="true"] { background:#e8f5e9;
                 border-color:#b8d4be; color:#245d30; }
+            #link-events-espn-react .les-current[data-loading="true"] { padding-inline:5px; }
+            #link-events-espn-react .les-linked-loading { display:grid; place-items:center; flex:1; min-block-size:26px; }
+            #link-events-espn-react .les-spinner { box-sizing:border-box; inline-size:18px; block-size:18px;
+                border:2px solid #bcd5c2; border-block-start-color:currentColor; border-radius:50%;
+                animation:les-spin .75s linear infinite; }
+            #link-events-espn-react .les-screen-reader { position:absolute; inline-size:1px; block-size:1px;
+                clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+            @keyframes les-spin { to { transform:rotate(1turn); } }
+            @media (prefers-reduced-motion:reduce) { #link-events-espn-react .les-spinner { animation:none; } }
             #link-events-espn-react .les-linked-info { display:flex; flex-wrap:wrap; align-items:baseline;
                 gap:2px 6px; min-width:0; overflow-wrap:anywhere; }
             #link-events-espn-react .les-schedule { border-inline-start:1px solid #9cb5a1;
@@ -938,8 +952,14 @@
         const sourceSport = link && linkedSport(session, link);
         const cached = link && sourceSport === session.sport.value ? session.games.find(game => game.id === link.id) : null;
         const game = link && [session.linkedGame, session.selection, cached].find(candidate => candidate?.id === link.id);
+        const pending = session.summaryRequest || (sourceSport === session.sport.value && session.dayLoad);
+        const loading = Boolean(link && !game && pending);
         session.detail.hidden = !link && !clean(editor.field.value);
         session.detail.dataset.linked = String(Boolean(link));
+        session.detail.dataset.loading = String(loading);
+        session.loading.hidden = !loading;
+        session.linkedInfo.hidden = loading;
+        session.clear.hidden = loading;
         const teams = editor.teams;
         const editorName = teams && teams.away + ' @ ' + teams.home;
         const title = link ? game?.name || editorName || link.provider + ' #' + link.id : 'Enlace en el formulario';
@@ -949,8 +969,7 @@
             (link ? linkedSchedule(editor.date, editor.time) : '');
         session.schedule.hidden = !schedule;
         setText(session.schedule, schedule);
-        const pending = session.summaryRequest || (sourceSport === session.sport.value && session.dayLoad);
-        const verification = link && !game ? (pending ? 'Central · verificando…' : 'Central · sin confirmar') : '';
+        const verification = link && !game && !loading ? 'Central · sin confirmar' : '';
         setText(session.verification, verification);
         const warnings = [];
         if (sourceSport && session.sport.value && sourceSport !== session.sport.value) {
