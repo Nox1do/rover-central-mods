@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.9
+// @version      0.0.10
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
+// @include      https://central.roversport.net/*
 // @connect      site.api.espn.com
 // @connect      global.flashscore.ninja
 // @grant        GM_xmlhttpRequest
@@ -672,7 +673,7 @@
     }
 
     function onCentral() {
-        return location.pathname === CENTRAL_PATH;
+        return location.origin === 'https://central.roversport.net' && location.pathname === CENTRAL_PATH;
     }
 
     function setReactValue(field, value) {
@@ -1159,12 +1160,14 @@
             if (active && event.target === active.search) handleKey(active, event);
         }, true);
         document.addEventListener('click', event => {
+            if (!onCentral()) return;
             captureEdit(event);
             if (active && !active.panel.contains(event.target)) closeSearch(active);
             scheduleSync();
         }, true);
         for (const type of ['input', 'change']) {
             document.addEventListener(type, event => {
+                if (!onCentral()) return;
                 if (active && event.target === active.editor.field && event.isTrusted && clean(event.target.value)) {
                     active.cleared = false;
                     active.selection = null;
@@ -1172,18 +1175,37 @@
                 if (!ownNode(event.target)) scheduleSync();
             }, true);
         }
-        new MutationObserver(records => {
+        const editorObserver = new MutationObserver(records => {
             if (records.some(record => {
                 if (ownNode(record.target)) return false;
                 const nodes = [...record.addedNodes, ...record.removedNodes];
                 return !nodes.length || nodes.some(node => !ownNode(node));
             })) scheduleSync();
-        }).observe(document.body, {
+        });
+        const editorObserverOptions = {
             subtree: true, childList: true, characterData: true, attributes: true,
             attributeFilter: ['href', 'hidden', 'aria-hidden', 'data-state', 'disabled', 'readonly', 'style', 'class']
-        });
-        window.addEventListener('urlchange', scheduleSync);
-        window.addEventListener('popstate', scheduleSync);
-        scheduleSync();
+        };
+        let observingEditor = false;
+        function updateRoute() {
+            if (!onCentral()) {
+                if (observingEditor) editorObserver.disconnect();
+                observingEditor = false;
+                active?.panel.remove();
+                active = null;
+                lastEdit = null;
+                return;
+            }
+            if (!observingEditor) {
+                editorObserver.observe(document.body, editorObserverOptions);
+                observingEditor = true;
+            }
+            scheduleSync();
+        }
+
+        // @include permite escuchar la navegación interna aunque se abra otra pantalla primero.
+        window.addEventListener('urlchange', updateRoute);
+        window.addEventListener('popstate', updateRoute);
+        updateRoute();
     }
 })();

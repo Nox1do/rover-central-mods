@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.10
+
+- Activa el panel al llegar a Central de Deportes mediante navegación interna. El panel y las consultas se habilitan únicamente en `/deportes/eventos/central`.
+
 ## 0.0.9
 
 - Vincula los nombres y abreviaturas de los seis equipos de LIDOM en Central con sus IDs de Flashscore, incluidas las variantes con prefijo G2.
