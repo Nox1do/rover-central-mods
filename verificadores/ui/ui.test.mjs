@@ -296,6 +296,99 @@ test('Firefox: desktop severity, price ranges, missing quotes and independent fa
   }
 });
 
+test('Firefox: Fanatics FT and H1 markets, BetMGM fallback, one vote and labeled export', async () => {
+  const browser = await firefox.launch({headless: true});
+  try {
+    const page = await browser.newPage();
+    await page.route('https://roversport.net/**', route => route.fulfill({contentType: 'text/html', body: fixture}));
+    await page.goto('https://roversport.net/old.php');
+    await page.evaluate(() => {
+      window.GM_getResourceText = () => '{}';
+      window.GM_notification = () => {};
+      window.GM_xmlhttpRequest = () => { throw Error('Unexpected network'); };
+      window.XLSX = {utils: {
+        book_new: () => ({}),
+        aoa_to_sheet: rows => rows,
+        book_append_sheet: (book, sheet, name) => { book[name] = sheet; }
+      }, writeFile: book => { window.savedWorkbook = book; }};
+    });
+    const marker = '    let renderScheduled = false;';
+    const setup = built.replace(marker,
+      'window.testUI={state,readRover,assessAll,parseUsFlashQuotes}; state.lastStarted=Date.now();\n' + marker);
+    await page.addScriptTag({content: setup});
+    const result = await page.evaluate(() => {
+      const {state, readRover, assessAll, parseUsFlashQuotes} = window.testUI;
+      const [fanatics, mgm, draftKings] = [10, 20, 30];
+      const offer = (bookmakerId, bettingScope, bettingType, odds) => ({bookmakerId, bettingScope, bettingType, odds});
+      const price = (id, value, handicap, active = true) =>
+        ({eventParticipantId: id, value, handicap: {value: handicap}, active});
+      const spread = (book, scope, line) => offer(book, scope, 'ASIAN_HANDICAP',
+        [price('A', 1.9, line), price('B', 1.9, -line)]);
+      const total = (book, scope, line) => offer(book, scope, 'OVER_UNDER', ['OVER', 'UNDER'].map(selection =>
+        ({selection, value: 1.9, handicap: {value: line}, active: true})));
+      const money = (book, scope, type, secondActive = true) =>
+        offer(book, scope, type, [price('A', 2.1), price('B', 1.8, null, secondActive)]);
+      const odds = [
+        spread(fanatics, 'FULL_TIME', 7.5), total(fanatics, 'FULL_TIME', 145.5),
+        money(fanatics, 'FULL_TIME', 'HOME_AWAY'), spread(fanatics, 'FIRST_HALF', 3.5),
+        money(fanatics, 'FIRST_HALF', 'HOME_AWAY', false),
+        money(fanatics, 'FIRST_HALF', 'HOME_DRAW_AWAY'), money(fanatics, 'FIRST_HALF', 'DRAW_NO_BET'),
+        spread(mgm, 'FULL_TIME_OVER_TIME', 7.5), total(mgm, 'FULL_TIME_OVER_TIME', 146.5),
+        money(mgm, 'FULL_TIME_OVER_TIME', 'HOME_AWAY'), total(mgm, 'FIRST_HALF', 70.5),
+        money(mgm, 'FIRST_HALF', 'HOME_AWAY'), spread(draftKings, 'FULL_TIME', 15.5)
+      ];
+      const parse = (entries, teams = ['A', 'B']) => parseUsFlashQuotes({data: {findOddsByEventId: {
+        settings: {bookmakers: [[fanatics, 'Fanatics'], [mgm, 'BetMGM.us'], [draftKings, 'DraftKings']]
+          .map(([id, name]) => ({bookmaker: {id, name}}))}, odds: entries
+      }}}, teams, 'qa');
+      const quotes = parse(odds);
+      const reversed = parse(odds, ['B', 'A']);
+      const preferredScope = parse([...odds, spread(fanatics, 'FULL_TIME_OVER_TIME', 8),
+        money(fanatics, 'FULL_TIME_OVER_TIME', 'HOME_AWAY')]);
+      const row = readRover(true)[0];
+      const findings = assessAll(row, quotes);
+      const bothSupply = assessAll(row, {...quotes, mgm: {odds: {...quotes.mgm.odds, spread: 7.5}}});
+      const now = Date.now();
+      state.checkedAt = now;
+      state.current.set(row.id, {key: 'qa', roverId: row.id, observedAt: now, scheduledAt: now + 3600000,
+        teams: row.teams, rover: row.odds, quotes, findings});
+      return {quotes, reversed, preferredScope, spread: findings.find(f => f.field === 'spread'),
+        counted: bothSupply.find(f => f.field === 'spread').entries.filter(e => e.counted).map(e => e.source)};
+    });
+    assert.equal(result.quotes.fanatics.odds.spread, 7.5);
+    assert.equal(result.quotes.fanatics.odds.total, 145.5);
+    assert.equal(result.reversed.fanatics.odds.spread, -7.5);
+    assert.equal(result.preferredScope.fanatics.odds.spread, 8);
+    assert.equal(result.preferredScope.fanatics.odds.money0, 110);
+    assert.equal(result.quotes.mgm.odds.spread, undefined);
+    assert.equal(result.quotes.mgm.odds.total, undefined);
+    assert.equal(result.quotes.dk.odds.spread, null);
+    assert.equal(result.quotes.fanatics.odds.money0, null);
+    assert.equal(result.quotes.mgm.odds.money0, 110);
+    assert.equal(result.quotes.fanatics.odds.h1spread, 3.5);
+    assert.equal(result.quotes.fanatics.odds.h1money0, null);
+    assert.equal(result.quotes.mgm.odds.h1money0, 110);
+    assert.equal(result.quotes.mgm.odds.h1money1, -125);
+    assert.equal(result.quotes.mgm.odds.h1total, 70.5);
+    assert.equal(result.spread.level, 'review');
+    assert.deepEqual(result.counted, ['fanatics']);
+    const panel = page.locator('#rs-vl-host');
+    await page.locator('#rs-vl-launcher').click();
+    await panel.locator('details[data-event-id="1"] > summary').click();
+    assert.match(await panel.getByRole('row').filter({hasText: /Spread · Oklahoma/}).innerText(), /\+7\.5\s+Fanatics/);
+    assert.match(await panel.getByRole('row').filter({hasText: /ML · Oklahoma/}).innerText(), /\+110\s+BetMGM\.us/);
+    await panel.getByRole('button', {name: 'Descargar Lineas'}).click();
+    await page.waitForFunction(() => Boolean(window.savedWorkbook));
+    const exported = await page.evaluate(() => window.savedWorkbook.Fuentes);
+    assert.equal(exported.find(row => row[4] === 'FlashscoreUSA / Fanatics')[6], 7.5);
+    const fallback = exported.find(row => row[4] === 'FlashscoreUSA / BetMGM.us');
+    assert.equal(fallback[6], '');
+    assert.equal(fallback[8], 110);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Firefox: no launcher during loading; same size and alignment as native sports buttons across refresh', async () => {
   const browser=await firefox.launch({headless:true});
   try {

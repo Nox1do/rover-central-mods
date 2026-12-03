@@ -1,4 +1,4 @@
-# Verificador de Lineas 0.0.14
+# Verificador de Lineas 0.0.15
 
 Userscript para Firefox y Tampermonkey en la [página pública de líneas de Rover](https://roversport.net/old.php).
 
@@ -14,9 +14,11 @@ Con **BASKETBALL** visible, la verificación empieza cuando Rover carga la tabla
 | Over/Under | Desde 2 puntos | Más de 1 punto | Se compara el total del periodo. |
 | Moneyline | Más de 40 puntos de cuota | Más de 40 puntos de cuota, si Rover publica ML H1 | Se compara cada equipo. +100 y −100 son equivalentes. La inversión del favorito también se señala. |
 
-ESPN/DraftKings, FlashscoreUSA/bet365.us y FlashscoreUSA/BetMGM.us son las fuentes principales FT. FlashscoreUSA/DraftKings sirve como respaldo de la misma casa y nunca suma una confirmación adicional. H1 usa DraftKings, bet365.us y BetMGM.us. FOX se consulta si queda un mercado FT sin confirmar o incompleto y se muestra como referencia, sin contar como casa identificada. El rojo requiere dos casas identificadas que detecten una diferencia en el mismo sentido para el mismo mercado. Una señal sin confirmar se marca en ámbar; las alertas de ambos niveles pueden generar notificaciones de escritorio. La lista **Discrepancias** muestra los valores de Rover y de las fuentes que respondieron.
+FT y H1 comparan DraftKings, bet365.us y Fanatics. BetMGM.us sustituye a Fanatics cuando falta una cuota comparable del mismo mercado y período. Para Moneyline se busca una pareja de cuotas de Fanatics antes de usarla; BetMGM puede aportar el respaldo si falta una de ellas. El panel y la hoja **Fuentes** identifican la casa que aportó cada cuota. DraftKings prioriza ESPN para FT y usa FlashscoreUSA como respaldo de la misma casa. FOX sirve como referencia cuando queda un mercado FT por revisar o incompleto. Dos casas deben detectar una diferencia en el mismo sentido para confirmarla.
 
-El cruce utiliza los códigos de Rover de ambos equipos y la hora de inicio en Nueva York. Flashscore prioriza los IDs fijos del [mapa versionado de 365 equipos](versions/0.0.12/ncaab-teams.json). Si falta un ID, el nombre o un alias permite vincular un cruce único. Si dos IDs conocidos se contradicen, se descarta ese candidato. Los IDs de participantes del partido conservan el orden correcto de las cuotas. En Flashscore se toman selecciones activas de FT con prórroga. Si hay varias líneas con ambos lados activos, se toma la pareja con los precios más equilibrados.
+El cruce utiliza los códigos de Rover de ambos equipos y la hora de inicio en Nueva York. Flashscore prioriza los IDs fijos del [mapa versionado de 365 equipos](versions/0.0.12/ncaab-teams.json). Si falta un ID, el nombre o un alias permite vincular un cruce único. Si dos IDs conocidos se contradicen, se descarta ese candidato. Los IDs de participantes del partido conservan el orden correcto de las cuotas.
+
+En Flashscore se prioriza `FULL_TIME_OVER_TIME` para FT. Para el Spread y el Total de Fanatics también se acepta `FULL_TIME` del catálogo de Nueva Jersey, donde la casa incluye la prórroga en estos mercados de juego completo. Si hay varias líneas con ambos lados activos, se toma la pareja con los precios más equilibrados. [Reglas de Fanatics en Nueva Jersey](https://sportsbook.fanatics.com/legal/nj/house-rules/)
 
 ## Descargar Lineas
 
@@ -64,6 +66,8 @@ FlashscoreUSA consulta el catálogo US/NJ (`projectId=130`, `geoIpCode=US`, `geo
 Dos controles compactos de solo icono junto a Eventos y resultados expanden o contraen los detalles de todos los eventos del filtro activo. Conservan el estado de los eventos fuera del filtro y la pestaña FT/H1 seleccionada. Los controles se deshabilitan cuando no hay eventos que expandir o contraer y tienen nombres accesibles y tooltips.
 
 ## Versiones
+
+- **0.0.15** — Usa Fanatics como tercera referencia de FlashscoreUSA y BetMGM.us como respaldo por mercado y período. Ambas casas comparten un voto. El panel y la exportación muestran la fuente que aportó la cuota.
 
 - **0.0.14** — Resume las notificaciones de Windows con el mercado, el período, la diferencia y el rango de cuotas. 🔴 Favorito invertido confirmado, 🟠 diferencia confirmada, 🟡 por revisar y 🔵 datos incompletos. Una casa que respalda al favorito de Rover deja la inversión por revisar. Si faltan cuotas junto con una discrepancia, el aviso indica ambos hallazgos. Al pulsarlo se abre el partido y el período correspondientes.
 

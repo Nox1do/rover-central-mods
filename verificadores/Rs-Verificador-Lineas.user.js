@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rs - Verificador de Lineas
 // @namespace    noe/roversport/verificadores
-// @version      0.0.14
+// @version      0.0.15
 // @description  Verifica Spread, Total y Moneyline FT/H1 pregame de NCAAB en Rover y exporta las líneas a Excel.
 // @author       noeg
 // @match        https://roversport.net/old.php*
@@ -44,11 +44,12 @@
         h1money0: { label: 'H1 ML equipo 1', threshold: 40 },
         h1money1: { label: 'H1 ML equipo 2', threshold: 40 }
     };
-    // Legacy names are retained solely for decoding the 30-day history.
+    // Legacy names at the end are retained for decoding the 30-day history.
     const SOURCES = {
         espn: 'ESPN / DraftKings',
         dk: 'FlashscoreUSA / DraftKings',
         flashUs: 'FlashscoreUSA / bet365.us',
+        fanatics: 'FlashscoreUSA / Fanatics',
         mgm: 'FlashscoreUSA / BetMGM.us',
         fox: 'FOX Sports',
         flash: 'FlashscoreUSA / bet365',
@@ -56,10 +57,12 @@
         wh: 'FlashscoreUSA / William Hill'
     };
     const SOURCE_KEYS = {
-        ft: ['espn', 'dk', 'flashUs', 'mgm', 'fox'],
-        h1: ['dk', 'flashUs', 'mgm']
+        ft: ['espn', 'dk', 'flashUs', 'fanatics', 'mgm', 'fox'],
+        h1: ['dk', 'flashUs', 'fanatics', 'mgm']
     };
-    const BOOKMAKER_KEYS = {espn: 'draftkings', dk: 'draftkings', flashUs: 'bet365', mgm: 'betmgm'};
+    const SOURCE_VOTE_KEYS = {
+        espn: 'draftkings', dk: 'draftkings', flashUs: 'bet365', fanatics: 'fanatics', mgm: 'fanatics'
+    };
     const US_ODDS_REGION = {projectId: '130', geoIpCode: 'US', geoIpSubdivisionCode: 'USNJ'};
     const FLASH_TEAM_ALIASES = new Map([
         ['saint johns ny', 'saint johns'],
@@ -415,11 +418,28 @@
 
     function parseUsFlashQuotes(payload, teams, id) {
         const quotes = {};
-        for (const [key, bookmaker] of [['dk','DraftKings'], ['flashUs','bet365.us'], ['mgm','BetMGM.us']]) {
-            // Do not reinterpret FULL_TIME as FULL_TIME_OVER_TIME, even for DraftKings.
+        for (const [key, bookmaker] of [
+            ['dk', 'DraftKings'], ['flashUs', 'bet365.us'], ['fanatics', 'Fanatics'], ['mgm', 'BetMGM.us']
+        ]) {
             const ft = parseFlashOdds(payload, teams, 'FULL_TIME_OVER_TIME', bookmaker);
             const h1 = parseFlashOdds(payload, teams, 'FIRST_HALF', bookmaker);
+            if (key === 'fanatics') {
+                // FlashscoreUSA tags Fanatics' NJ whole-game spread and total as FULL_TIME.
+                // NJ house rules include overtime for these markets.
+                const game = parseFlashOdds(payload, teams, 'FULL_TIME', bookmaker);
+                ft.spread ??= game.spread;
+                ft.total ??= game.total;
+                for (const period of [ft, h1]) {
+                    if (!isNumber(period.money0) || !isNumber(period.money1)) {
+                        period.money0 = period.money1 = null;
+                    }
+                }
+            }
             quotes[key] = {id, odds: {...ft, ...asHalf(h1)}};
+        }
+        // Retain BetMGM only on markets where it supplies the comparison price.
+        for (const field of FIELDS) {
+            if (isNumber(quotes.fanatics.odds[field])) delete quotes.mgm.odds[field];
         }
         return quotes;
     }
@@ -466,17 +486,17 @@
         const hasRoverLine = isNumber(rv);
         const showExternalOnly = period === 'h1' || moneyline;
         const allowed = SOURCE_KEYS[period];
-        const seenBooks = new Set();
-        // ESPN is first for FT; Flashscore DraftKings is a fallback, never a second vote.
+        const seenVotes = new Set();
+        // The DraftKings sources share one vote, as do Fanatics and its BetMGM fallback.
         const entries = allowed.flatMap(source => {
             const odds = sources[source]?.odds;
             if (!odds) return [];
             const value = odds[field];
             if (!isNumber(value) || (!hasRoverLine && !showExternalOnly)) return [];
-            const book = BOOKMAKER_KEYS[source];
-            const duplicate = Boolean(book && seenBooks.has(book));
-            if (book) seenBooks.add(book);
-            const counted = Boolean(book && !duplicate);
+            const vote = SOURCE_VOTE_KEYS[source];
+            const duplicate = Boolean(vote && seenVotes.has(vote));
+            if (vote) seenVotes.add(vote);
+            const counted = Boolean(vote && !duplicate);
             if (!hasRoverLine) return [{source, value, delta: null, reversed: false, exceeds: false, counted, duplicate}];
             const delta = moneyline ? americanDistance(value) - americanDistance(rv) : value - rv;
             const reversed = base === 'spread'
@@ -790,7 +810,7 @@
         }
         if (reversal && level === 'confirmed') body.push('Posible inversión en otra fuente');
         else if (showInversion && booksBackingRover(record, item)) body.push('Casas divididas');
-        const expected = new Set(SOURCE_KEYS[period].map(source => BOOKMAKER_KEYS[source]).filter(Boolean)).size;
+        const expected = new Set(SOURCE_KEYS[period].map(source => SOURCE_VOTE_KEYS[source]).filter(Boolean)).size;
         const missing = expected - entries.filter(entry => entry.counted).length;
         if (missing > 0) body.push(missing === 1 ? 'Falta 1 casa' : 'Faltan ' + missing + ' casas');
         else if (record.findings.some(missingWithRoverLine)) body.push('Otros datos incompletos');
@@ -1082,9 +1102,10 @@
             content.replaceChildren();
             for (const view of group.inversions || []) if (view.period === period) content.append(makeInversion(group, view));
             content.append(makeMarketTable(group, period));
-            if (period === 'ft') content.append(ui('p', 'tw-m-0 tw-px-3 tw-py-2 tw-text-xs tw-text-slate-500', 'DraftKings cuenta una sola vez (ESPN prioritario); FOX es referencia sin casa identificada. Spread/Total FULL_TIME de Flashscore no se equiparan a FULL_TIME_OVER_TIME.'));
+            if (period === 'ft') content.append(ui('p', 'tw-m-0 tw-px-3 tw-py-2 tw-text-xs tw-text-slate-500',
+                'DraftKings cuenta una vez. FOX se muestra como referencia. BetMGM cubre los mercados sin cuota comparable de Fanatics.'));
             if (period === 'h1') content.append(ui('p', 'tw-m-0 tw-px-3 tw-py-2 tw-text-xs tw-text-slate-500',
-                'H1: DraftKings, bet365.us y BetMGM.us (FlashscoreUSA · catálogo NJ). Moneyline solo se compara si Rover publica esa línea.'));
+                'BetMGM cubre los mercados sin cuota comparable de Fanatics. Moneyline se compara cuando Rover publica esa línea.'));
         };
         for (const period of periods) {
             const count = group.flags.filter(f => periodOf(f.field) === period && ['confirmed','review'].includes(f.level)).length;
@@ -1101,13 +1122,14 @@
     }
 
     function makeMarketTable(group, period) {
-        const keys = SOURCE_KEYS[period];
+        const keys = SOURCE_KEYS[period].filter(key => key !== 'mgm');
         const scroll = ui('div', 'tw-overflow-x-auto');
         const table = ui('table', 'tw-w-full tw-border-collapse tw-text-xs tw-tabular-nums tw-text-left');
         table.setAttribute('aria-label', 'Mercados discrepantes de ' + group.teams.map(t => t.name).join(' vs. '));
         const head = ui('thead', 'tw-bg-white tw-text-slate-500');
         const hr = ui('tr', 'tw-border-b tw-border-slate-200');
-        for (const [main, sub] of [['Mercado',''],['Rover','Actual'],...keys.map(key => SOURCES[key].split(' / '))]) {
+        const headers = keys.map(key => key === 'fanatics' ? ['FlashscoreUSA', 'Fanatics / BetMGM'] : SOURCES[key].split(' / '));
+        for (const [main, sub] of [['Mercado',''],['Rover','Actual'],...headers]) {
             const th = ui('th', 'tw-px-3 tw-py-2 tw-font-semibold tw-whitespace-nowrap', main);
             th.scope = 'col';
             if (sub) th.append(ui('div', 'tw-font-normal tw-text-slate-500', sub));
@@ -1125,9 +1147,10 @@
             if (isNumber(prior) && prior !== flag.rover) rv.append(ui('div', 'tw-font-normal tw-text-slate-500', 'Antes: ' + displayValue(flag.field, prior)));
             tr.append(market, rv);
             for (const key of keys) {
-                const entry = flag.entries.find(e => e.source === key);
+                const entry = flag.entries.find(e => e.source === key || (key === 'fanatics' && e.source === 'mgm'));
                 const cell = ui('td', 'tw-px-3 tw-py-2 tw-whitespace-nowrap ' + (entry?.exceeds ? 'tw-font-semibold ' + tones[flag.level].value : 'tw-text-slate-700'), displayValue(flag.field, entry?.value));
-                if (entry?.duplicate) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', 'Misma casa · no cuenta'));
+                if (key === 'fanatics' && entry) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', SOURCES[entry.source].split(' / ')[1]));
+                else if (entry?.duplicate) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', 'Misma casa · no cuenta'));
                 else if (key === 'fox' && entry) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', 'Referencia'));
                 if (entry?.exceeds) {
                     cell.append(ui('div', 'tw-text-xs tw-font-normal', 'Δ ' + (entry.delta > 0 ? '+' : '') + Number(entry.delta.toFixed(2))));
@@ -1366,7 +1389,7 @@
     const heading = ui('div', 'tw-min-w-0');
     const title = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
     title.append(ui('h2', 'tw-m-0 tw-text-base tw-font-bold tw-text-slate-900', 'Verificador de Lineas'),
-        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.14'));
+        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.15'));
     title.firstChild.id = 'rs-vl-title';
     heading.append(title, ui('div', 'tw-mt-1 tw-text-xs tw-text-slate-500', 'NCAAB · FT + H1 · Pregame · Cada 5 min'));
     const actions = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
