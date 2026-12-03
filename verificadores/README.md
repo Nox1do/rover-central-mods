@@ -1,4 +1,4 @@
-# Verificador de Lineas 0.0.15
+# Verificador de Lineas 0.0.16
 
 Userscript para Firefox y Tampermonkey en la [página pública de líneas de Rover](https://roversport.net/old.php).
 
@@ -14,11 +14,13 @@ Con **BASKETBALL** visible, la verificación empieza cuando Rover carga la tabla
 | Over/Under | Desde 2 puntos | Más de 1 punto | Se compara el total del periodo. |
 | Moneyline | Más de 40 puntos de cuota | Más de 40 puntos de cuota, si Rover publica ML H1 | Se compara cada equipo. +100 y −100 son equivalentes. La inversión del favorito también se señala. |
 
-FT y H1 comparan DraftKings, bet365.us y Fanatics. BetMGM.us sustituye a Fanatics cuando falta una cuota comparable del mismo mercado y período. Para Moneyline se busca una pareja de cuotas de Fanatics antes de usarla; BetMGM puede aportar el respaldo si falta una de ellas. El panel y la hoja **Fuentes** identifican la casa que aportó cada cuota. DraftKings prioriza ESPN para FT y usa FlashscoreUSA como respaldo de la misma casa. FOX sirve como referencia cuando queda un mercado FT por revisar o incompleto. Dos casas deben detectar una diferencia en el mismo sentido para confirmarla.
+FlashscoreUSA aporta DraftKings, bet365.us y Fanatics en FT y H1. BetMGM.us cubre los mercados sin cuota comparable de Fanatics. En FT, 1xBet aporta un voto adicional desde el catálogo mexicano de Flashscore, usando el mismo ID de partido. ESPN aporta datos para vincular los partidos y validar su estado. FOX sirve como referencia cuando queda un mercado FT por revisar o incompleto. El panel y la hoja **Fuentes** identifican la casa que aportó cada cuota.
+
+La confirmación requiere al menos dos casas y una mayoría de cuotas comparables en el mismo sentido. Con cuatro casas y una división 2–2, la discrepancia queda **Por revisar**.
 
 El cruce utiliza los códigos de Rover de ambos equipos y la hora de inicio en Nueva York. Flashscore prioriza los IDs fijos del [mapa versionado de 365 equipos](versions/0.0.12/ncaab-teams.json). Si falta un ID, el nombre o un alias permite vincular un cruce único. Si dos IDs conocidos se contradicen, se descarta ese candidato. Los IDs de participantes del partido conservan el orden correcto de las cuotas.
 
-En Flashscore se prioriza `FULL_TIME_OVER_TIME` para FT. Para el Spread y el Total de Fanatics también se acepta `FULL_TIME` del catálogo de Nueva Jersey, donde la casa incluye la prórroga en estos mercados de juego completo. Si hay varias líneas con ambos lados activos, se toma la pareja con los precios más equilibrados. [Reglas de Fanatics en Nueva Jersey](https://sportsbook.fanatics.com/legal/nj/house-rules/)
+En Flashscore se prioriza `FULL_TIME_OVER_TIME` para FT. Para el Spread y el Total de DraftKings y Fanatics también se acepta `FULL_TIME` del catálogo de Nueva Jersey para sus líneas de juego completo. Moneyline de 1xBet y de Fanatics requiere dos cuotas válidas del mismo período. Si hay varias líneas con ambos lados activos, se toma la pareja con los precios más equilibrados. [Reglas de Fanatics en Nueva Jersey](https://sportsbook.fanatics.com/legal/nj/house-rules/)
 
 ## Descargar Lineas
 
@@ -66,6 +68,8 @@ FlashscoreUSA consulta el catálogo US/NJ (`projectId=130`, `geoIpCode=US`, `geo
 Dos controles compactos de solo icono junto a Eventos y resultados expanden o contraen los detalles de todos los eventos del filtro activo. Conservan el estado de los eventos fuera del filtro y la pestaña FT/H1 seleccionada. Los controles se deshabilitan cuando no hay eventos que expandir o contraer y tienen nombres accesibles y tooltips.
 
 ## Versiones
+
+- **0.0.16** — Sustituye las cuotas FT de ESPN por 1xBet. DraftKings aparece una vez y toma sus cuotas de FlashscoreUSA. Una división 2–2 queda por revisar.
 
 - **0.0.15** — Usa Fanatics como tercera referencia de FlashscoreUSA y BetMGM.us como respaldo por mercado y período. Ambas casas comparten un voto. El panel y la exportación muestran la fuente que aportó la cuota.
 

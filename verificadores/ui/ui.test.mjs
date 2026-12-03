@@ -30,8 +30,8 @@ test('Firefox: grouped markets, current vs prior, filters, isolation and rebuilt
       const now=Date.now();
       state.checkedAt=now;
       state.current.set('1',{scheduledAt:now+3600000,teams:rows[0].teams,rover:rows[0].odds,previous:{money1:-205},findings:[
-        f('money1',-220,'review',[['espn',-220,0,false],['flashUs',-261,-41,true]]),
-        f('spread',4.5,'confirmed',[['espn',-4.5,-9,true],['flashUs',-4.5,-9,true]])]});
+        f('money1',-220,'review',[['dk',-220,0,false],['flashUs',-261,-41,true]]),
+        f('spread',4.5,'confirmed',[['dk',-4.5,-9,true],['flashUs',-4.5,-9,true]])]});
       state.current.set('2',{scheduledAt:now+7200000,teams:rows[1].teams,rover:{...rows[1].odds,total:160.5},findings:[]});
       render();
     });
@@ -117,7 +117,7 @@ test('Firefox: inversiones de favorito, logos, evidencia, niveles y Moneyline si
         Object.assign(rover,{money0:-105,money1:-115});
         external=[{...rover,money0:-115,money1:-105},{...rover,money0:-120,money1:-102}];
       }
-      const quotes=Object.fromEntries(external.map((odds,i)=>[['espn','flashUs'][i],{odds}]));
+      const quotes=Object.fromEntries(external.map((odds,i)=>[['dk','flashUs'][i],{odds}]));
       const record={scheduledAt:now+3600000,teams:row.teams,rover,quotes,findings:assessAll({odds:rover},quotes)};
       state.checkedAt=now;state.current.set(row.id,record);render();
       return inversionViews(record);
@@ -135,7 +135,7 @@ test('Firefox: inversiones de favorito, logos, evidencia, niveles y Moneyline si
     assert.ok((await spread.innerText()).includes('Purdue'));
     assert.ok((await spread.innerText()).includes('Oklahoma'));
     assert.ok((await spread.innerText()).includes('8.5–9 puntos'));
-    assert.ok((await spread.innerText()).includes('ESPN / DraftKings -4.5'));
+    assert.ok((await spread.innerText()).includes('FlashscoreUSA / DraftKings -4.5'));
     assert.equal(await spread.locator('svg[role=img]').count(),1);
     await spread.locator('img').first().evaluate(img=>img.decode());
     assert.equal(await spread.locator('img').count(),2);
@@ -189,7 +189,7 @@ test('Firefox: notificación amarilla sin repetición, escalamiento rojo, persis
       if(!db)throw Error('IndexedDB unavailable');
       const record=(mode,at)=>{
         const odds=mode==='ok'?rover:{...rover,spread:-4.5};
-        const quotes={espn:{odds},flashUs:{odds:mode==='red'?odds:rover}};
+        const quotes={dk:{odds},flashUs:{odds:mode==='red'?odds:rover}};
         return {key:'qa-notify-1',roverId:row.id,roverTime:row.time,teams:row.teams,scheduledAt:now+3600000,observedAt:at,rover,quotes,findings:assessAll({odds:rover},quotes),signature:mode};
       };
       const process=async(mode,offset)=>{
@@ -259,19 +259,19 @@ test('Firefox: desktop severity, price ranges, missing quotes and independent fa
         notifyAlerts(newAlerts(record, previous).map(item => ({record, item})));
         return record;
       };
-      verify({espn: source({money0: -110}), flashUs: source({money0: -110}), mgm: source({money0: -115})});
-      verify({espn: source({total: 132.5}), flashUs: source({total: 133}), mgm: source({total: 133.5})});
-      verify({espn: source({spread: -4}), flashUs: source({spread: -4}), mgm: source({spread: -3.5})});
-      verify({espn: source({h1spread: 3}), dk: source({h1spread: 3}), flashUs: source({h1spread: 3}), mgm: source()});
-      const split = verify({espn: source({spread: 2.5}), flashUs: source({spread: 2.5}), mgm: source()});
-      const consensus = {espn: source({spread: 2.5}), flashUs: source({spread: 2.5})};
+      verify({oneXBet: source({money0: -110}), flashUs: source({money0: -110}), mgm: source({money0: -115})});
+      verify({oneXBet: source({total: 132.5}), flashUs: source({total: 133}), mgm: source({total: 133.5})});
+      verify({oneXBet: source({spread: -4}), flashUs: source({spread: -4}), mgm: source({spread: -3.5})});
+      verify({oneXBet: source({h1spread: 3}), dk: source({h1spread: 3}), flashUs: source({h1spread: 3}), mgm: source()});
+      const split = verify({oneXBet: source({spread: 2.5}), flashUs: source({spread: 2.5}), mgm: source()});
+      const consensus = {oneXBet: source({spread: 2.5}), flashUs: source({spread: 2.5})};
       const red = verify(consensus, split);
       verify(consensus, red);
-      verify({espn: source({money0: 120, money1: -140}), flashUs: source({money0: 120, money1: -140})});
+      verify({oneXBet: source({money0: 120, money1: -140}), flashUs: source({money0: 120, money1: -140})});
       verify({espn: source({spread: 2.5}), dk: source({spread: 2.5}), fox: source({spread: 2.5}), flashUs: source()});
-      const incomplete = verify({espn: source(), flashUs: source({total: null}), mgm: source({total: null})});
-      verify({espn: source(), flashUs: source({total: null}), mgm: source({total: null})}, incomplete);
-      verify({espn: source(), flashUs: source(), mgm: source()});
+      const incomplete = verify({dk: source(), flashUs: source({total: null}), mgm: source({total: null})});
+      verify({dk: source(), flashUs: source({total: null}), mgm: source({total: null})}, incomplete);
+      verify({dk: source(), flashUs: source(), mgm: source()});
       return window.notices;
     });
     assert.deepEqual(notices.map(notice => notice.title), [
@@ -285,12 +285,12 @@ test('Firefox: desktop severity, price ranges, missing quotes and independent fa
       '🟡 Posible inversión · Spread FT',
       '🔵 Datos incompletos · Total FT'
     ]);
-    assert.equal(notices[0].text, 'Oklahoma vs. Purdue\nOklahoma · Rover -155 · 2 casas en -110');
+    assert.equal(notices[0].text, 'Oklahoma vs. Purdue\nOklahoma · Rover -155 · 2 casas en -110 · Falta 1 casa');
     assert.match(notices[1].text, /Rover 130\.5 · 3 casas en 132\.5 a 133\.5/);
     assert.match(notices[4].text, /Casas divididas/);
-    assert.match(notices[5].text, /Rover -2\.5 · 2 casas en \+2\.5 · Falta 1 casa/);
-    assert.match(notices[7].text, /1 casa en \+2\.5 · Casas divididas · Falta 1 casa/);
-    assert.match(notices[8].text, /Rover 130\.5 · Faltan 2 casas/);
+    assert.match(notices[5].text, /Rover -2\.5 · 2 casas en \+2\.5 · Faltan 2 casas/);
+    assert.match(notices[7].text, /1 casa en \+2\.5 · Casas divididas · Faltan 2 casas/);
+    assert.match(notices[8].text, /Rover 130\.5 · Faltan 3 casas/);
   } finally {
     await browser.close();
   }
@@ -335,7 +335,7 @@ test('Firefox: Fanatics FT and H1 markets, BetMGM fallback, one vote and labeled
         money(fanatics, 'FIRST_HALF', 'HOME_DRAW_AWAY'), money(fanatics, 'FIRST_HALF', 'DRAW_NO_BET'),
         spread(mgm, 'FULL_TIME_OVER_TIME', 7.5), total(mgm, 'FULL_TIME_OVER_TIME', 146.5),
         money(mgm, 'FULL_TIME_OVER_TIME', 'HOME_AWAY'), total(mgm, 'FIRST_HALF', 70.5),
-        money(mgm, 'FIRST_HALF', 'HOME_AWAY'), spread(draftKings, 'FULL_TIME', 15.5)
+        money(mgm, 'FIRST_HALF', 'HOME_AWAY')
       ];
       const parse = (entries, teams = ['A', 'B']) => parseUsFlashQuotes({data: {findOddsByEventId: {
         settings: {bookmakers: [[fanatics, 'Fanatics'], [mgm, 'BetMGM.us'], [draftKings, 'DraftKings']]
@@ -344,6 +344,7 @@ test('Firefox: Fanatics FT and H1 markets, BetMGM fallback, one vote and labeled
       const quotes = parse(odds);
       const reversed = parse(odds, ['B', 'A']);
       const preferredScope = parse([...odds, spread(fanatics, 'FULL_TIME_OVER_TIME', 8),
+        spread(draftKings, 'FULL_TIME', 15.5),
         money(fanatics, 'FULL_TIME_OVER_TIME', 'HOME_AWAY')]);
       const row = readRover(true)[0];
       const findings = assessAll(row, quotes);
@@ -360,6 +361,7 @@ test('Firefox: Fanatics FT and H1 markets, BetMGM fallback, one vote and labeled
     assert.equal(result.reversed.fanatics.odds.spread, -7.5);
     assert.equal(result.preferredScope.fanatics.odds.spread, 8);
     assert.equal(result.preferredScope.fanatics.odds.money0, 110);
+    assert.equal(result.preferredScope.dk.odds.spread, 15.5);
     assert.equal(result.quotes.mgm.odds.spread, undefined);
     assert.equal(result.quotes.mgm.odds.total, undefined);
     assert.equal(result.quotes.dk.odds.spread, null);
@@ -380,6 +382,9 @@ test('Firefox: Fanatics FT and H1 markets, BetMGM fallback, one vote and labeled
     await panel.getByRole('button', {name: 'Descargar Lineas'}).click();
     await page.waitForFunction(() => Boolean(window.savedWorkbook));
     const exported = await page.evaluate(() => window.savedWorkbook.Fuentes);
+    const sources = await page.evaluate(() => window.savedWorkbook.Discrepancias[0]);
+    assert.ok(sources.includes('Flashscore / 1xBet'));
+    assert.equal(sources.filter(name => name.includes('DraftKings')).length, 1);
     assert.equal(exported.find(row => row[4] === 'FlashscoreUSA / Fanatics')[6], 7.5);
     const fallback = exported.find(row => row[4] === 'FlashscoreUSA / BetMGM.us');
     assert.equal(fallback[6], '');
@@ -509,22 +514,39 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
       const withoutIds = { ...event, id: 'aliasOnly', teams: event.teams.map(team => ({ ...team, flashId: undefined })) };
       const conflicting = { ...event, teams: [{ ...event.teams[0], flashId: 'jTsR15HR' }, event.teams[1]] };
       const unrelated = { ...alabamaEvent, id: 'other', start: alabamaEvent.start + 60_000 };
-      let queried = '';
+      const queried = [];
+      let failedRegion = '';
       window.GM_xmlhttpRequest = ({ url, onload }) => {
-        queried = new URL(url).searchParams.get('eventId');
+        const params = new URL(url).searchParams;
+        const region = params.get('geoIpCode');
+        queried.push([params.get('eventId'), region]);
+        if (region === failedRegion) {
+          onload({ status: 503 });
+          return;
+        }
         const odds = [
           { active: true, eventParticipantId: 'Wz6uMAjt', value: '1.91', handicap: { value: '-0.5' } },
           { active: true, eventParticipantId: 'vu8WUpID', value: '1.91', handicap: { value: '0.5' } }
         ];
+        const bookmaker = region === 'MX' ? { id: 417, name: '1xBet' } : { id: 1, name: 'DraftKings' };
+        const offers = [{ bookmakerId: bookmaker.id, bettingScope: 'FIRST_HALF', bettingType: 'ASIAN_HANDICAP', odds }];
+        if (region === 'MX') offers.push({ ...offers[0], bettingScope: 'FULL_TIME_OVER_TIME' });
         onload({ status: 200, responseText: JSON.stringify({data:{findOddsByEventId:{
-          settings: { bookmakers: [{ bookmaker: { id: 1, name: 'DraftKings' } }] },
-          odds: [{ bookmakerId: 1, bettingScope: 'FIRST_HALF', bettingType: 'ASIAN_HANDICAP', odds }]
+          settings: { bookmakers: [{ bookmaker }] }, odds: offers
         }}}) });
       };
       const quotes = await flashQuote(linked);
+      const requests = queried.slice();
+      failedRegion = 'MX';
+      const onlyUS = await flashQuote(linked);
+      failedRegion = 'US';
+      const onlyMX = await flashQuote(linked);
       return {
         id: linked.event.id, participants: linked.order.map(i => linked.event.teams[i].participantId),
-        queried, spread: quotes.dk.odds.h1spread,
+        requests, spread: quotes.dk.odds.h1spread, oneXBetSpread: quotes.oneXBet.odds.spread,
+        oneXBetHasH1: Object.hasOwn(quotes.oneXBet.odds, 'h1spread'),
+        onlyUS: [onlyUS.dk.odds.h1spread, Boolean(onlyUS.oneXBet)],
+        onlyMX: [onlyMX.oneXBet.odds.spread, Boolean(onlyMX.dk)],
         omaha: matchEvent(row(1350, 'Pacific', '979 Nombre distinto'), [{ ...omahaEvent, teams: [
           { ...omahaEvent.teams[0], names: ['nombre sin alias'] }, omahaEvent.teams[1]
         ] }], now, 'flash')?.event.id,
@@ -536,7 +558,9 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
       };
     });
     assert.deepEqual(flashMatches, {
-      id: '291kzhDk', participants: ['vu8WUpID', 'Wz6uMAjt'], queried: '291kzhDk', spread: 0.5,
+      id: '291kzhDk', participants: ['vu8WUpID', 'Wz6uMAjt'],
+      requests: [['291kzhDk', 'US'], ['291kzhDk', 'MX']], spread: 0.5, oneXBetSpread: 0.5,
+      oneXBetHasH1: false, onlyUS: [0.5, false], onlyMX: [0.5, false],
       omaha: 'bZ1I0KEc', alabama: 'OpF8bsJc', betterEvidence: '291kzhDk',
       conflicting: null, ambiguous: null, wrongTime: null
     });
@@ -552,7 +576,7 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
         ...odds('FULL_TIME_OVER_TIME',4.5,140.5),
         ...odds('FIRST_HALF',-2.5,64),
         ...odds('FIRST_HALF',-2.5,64,1205),
-        ...odds('FULL_TIME',-10,100,1205),
+        ...odds('FULL_TIME',4.5,140.5,1205),
         ...odds('FULL_TIME_OVER_TIME',-10,100,1205).filter(o=>o.bettingType==='HOME_AWAY'),
         ...odds('FIRST_HALF',2.5,65.5,851),
         ...odds('FIRST_HALF',2.5,65.5,30,'HOME_DRAW_AWAY')
@@ -560,26 +584,33 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
       const ft=parseFlashOdds(payload,['A','B']), half=parseFlashOdds(payload,['A','B'],'FIRST_HALF');
       const dk=parseFlashOdds(payload,['A','B'],'FIRST_HALF','DraftKings'), mgm=parseFlashOdds(payload,['A','B'],'FIRST_HALF','BetMGM.us');
       const wh=parseFlashOdds(payload,['A','B'],'FIRST_HALF','William Hill');
-      const quotes={espn:{odds:{spread:4.5,total:140.5,money0:180,money1:-220}},...parseUsFlashQuotes(payload,['A','B'],'fixture')};
-      const dup=assessAll(row,{espn:{odds:{money0:250,money1:-300}},dk:{odds:{money0:250,money1:-300}}});
-      const backup=assessAll(row,{dk:{odds:{money0:250,money1:-300}},flashUs:{odds:{money0:250,money1:-300}}});
-      const foxOnly=assessAll(row,{espn:{odds:{spread:-4.5}},fox:{odds:{spread:-4.5}}});
-      const conflict=assessAll(row,{espn:{odds:{money0:180,money1:-220}},dk:{odds:{money0:250,money1:-300}}});
+      const quotes=parseUsFlashQuotes(payload,['A','B'],'fixture');
+      const outlier = {odds: {money0: 250, money1: -300}};
+      const agrees = {odds: {money0: 180, money1: -220}};
+      const legacy = assessAll(row, {espn: outlier, dk: outlier});
+      const independent = assessAll(row, {dk: outlier, oneXBet: outlier});
+      const foxOnly=assessAll(row,{dk:{odds:{spread:-4.5}},fox:{odds:{spread:-4.5}}});
+      const tie = assessAll(row, {dk: outlier, oneXBet: outlier, flashUs: agrees, fanatics: agrees});
+      const majority = assessAll(row, {dk: outlier, oneXBet: outlier, flashUs: outlier, fanatics: agrees});
       const record={scheduledAt:now+3600000,teams:row.teams,rover,quotes,findings:assessAll(row,quotes)};
       const unavailableML = assessAll({ odds: { ...rover, money0: null, money1: null } }, quotes)
         .filter(item => item.field === 'money0' || item.field === 'money1');
-      const one=assessAll(row,{espn:quotes.espn,flashUs:quotes.flashUs});
+      const one=assessAll(row,{oneXBet:{odds:{h1spread:-6}},flashUs:quotes.flashUs});
       const normal=assessAll(row,{flashUs:{odds:{h1spread:2.5,h1total:65.9}},dk:{odds:{h1spread:2.5,h1total:65.9}}});
       state.current.set(row.id,record);state.checkedAt=now;render();
-      return {rover,second:rows[1].odds,ft,half,dk,mgm,wh,quotes,dup,backup,foxOnly,conflict,unavailableML,findings:record.findings,inversions:inversionViews(record),one,normal,empty:roverHalfSpread(['',''])};
+      return {rover,second:rows[1].odds,ft,half,dk,mgm,wh,quotes,legacy,independent,foxOnly,tie,majority,unavailableML,findings:record.findings,inversions:inversionViews(record),one,normal,empty:roverHalfSpread(['',''])};
     });
     assert.equal(data.rover.h1spread,2.5);assert.equal(data.rover.h1total,65.5);
     assert.equal(data.rover.h1money0,null);assert.equal(data.second.h1spread,-0.5);
     assert.equal(data.ft.spread,4.5);assert.equal(data.half.spread,-2.5);
     assert.equal(data.half.total,64);assert.equal(data.wh.money0,null);assert.equal(data.wh.spread,2.5);assert.equal(data.dk.spread,-2.5);assert.equal(data.mgm.spread,2.5);
-    assert.equal(data.quotes.dk.odds.spread,null);assert.equal(data.quotes.dk.odds.total,null);assert.equal(data.quotes.dk.odds.money0,180);
-    assert.equal(data.dup.find(f=>f.field==='money0').level,'review');assert.equal(data.dup.find(f=>f.field==='money0').entries.find(e=>e.source==='dk').duplicate,true);
-    assert.equal(data.backup.find(f=>f.field==='money0').level,'confirmed');assert.equal(data.foxOnly.find(f=>f.field==='spread').level,'review');assert.equal(data.conflict.find(f=>f.field==='money0').level,'missing');
+    assert.equal(data.quotes.dk.odds.spread,4.5);assert.equal(data.quotes.dk.odds.total,140.5);assert.equal(data.quotes.dk.odds.money0,180);
+    assert.equal(data.legacy.find(f=>f.field==='money0').level,'review');
+    assert.deepEqual(data.legacy.find(f=>f.field==='money0').entries.map(e=>e.source),['dk']);
+    assert.equal(data.independent.find(f=>f.field==='money0').level,'confirmed');
+    assert.equal(data.tie.find(f=>f.field==='money0').level,'review');
+    assert.equal(data.majority.find(f=>f.field==='money0').level,'confirmed');
+    assert.equal(data.foxOnly.find(f=>f.field==='spread').level,'review');
     assert.equal(data.empty.spread,null);
     assert.equal(data.findings.find(f=>f.field==='spread').level,'ok');
     assert.equal(data.findings.find(f=>f.field==='h1spread').level,'confirmed');
@@ -590,6 +621,7 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
     assert.deepEqual(data.unavailableML.map(item => item.entries[0].value), [180, -220]);
     assert.ok(data.unavailableML.every(item => item.entries.every(entry => entry.delta === null && !entry.exceeds)));
     assert.equal(data.one.find(f=>f.field==='h1spread').level,'review');
+    assert.deepEqual(data.one.find(f=>f.field==='h1spread').entries.map(e=>e.source),['flashUs']);
     assert.equal(data.normal.find(f=>f.field==='h1total').level,'ok');
     assert.equal(data.inversions.length,1);assert.equal(data.inversions[0].period,'h1');
     const host=page.locator('#rs-vl-host');
@@ -604,7 +636,9 @@ test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover mon
     await article.locator('[data-period-tab="ft"]').click();
     assert.equal(await article.locator('[data-inversion]').count(),0);
     assert.ok((await article.innerText()).includes('FOX Sports'));
-    assert.ok((await article.innerText()).includes('Misma casa · no cuenta'));
+    assert.equal(await article.getByRole('columnheader', {name: 'FlashscoreUSA DraftKings'}).count(), 1);
+    assert.equal(await article.getByRole('columnheader', {name: 'Flashscore 1xBet'}).count(), 1);
+    assert.equal(await article.getByRole('columnheader', {name: 'ESPN DraftKings'}).count(), 0);
     await host.getByRole('button',{name:'Contraer todos los eventos visibles'}).click();
     await host.getByRole('button',{name:'Expandir todos los eventos visibles'}).click();
     assert.equal(await article.locator('[data-period-tab="ft"]').getAttribute('aria-pressed'),'true');
