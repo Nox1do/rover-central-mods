@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rs - Verificador de Lineas
 // @namespace    noe/roversport/verificadores
-// @version      0.0.16
+// @version      0.0.17
 // @description  Verifica Spread, Total y Moneyline FT/H1 pregame de NCAAB en Rover y exporta las líneas a Excel.
 // @author       noeg
 // @match        https://roversport.net/old.php*
@@ -15,7 +15,6 @@
 // @connect      site.api.espn.com
 // @connect      global.flashscore.ninja
 // @connect      global.ds.lsapp.eu
-// @connect      api.foxsports.com
 // @require      https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js#sha256=cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41
 // @resource     ncaabTeams https://raw.githubusercontent.com/Nox1do/rover-central-mods/main/verificadores/versions/0.0.12/ncaab-teams.json#sha256=51c096c5205337e1d5fbc84f8840a8fc0a053629fe57bf6a0a0f30d99d2daa22
 // @updateURL    https://raw.githubusercontent.com/Nox1do/rover-central-mods/main/verificadores/Rs-Verificador-Lineas.user.js
@@ -33,7 +32,6 @@
     const MAX_START_DRIFT = 20;
     const ZONE = 'America/New_York';
     const FEED_SIGNATURE = 'SW9D1eZo';
-    const FOX_WEB_KEY = 'jE7yBJVRNAwdDesMgTzTXUUSx1It41Fq';
     const MARKETS = {
         spread: { label: 'Spread', threshold: 1 },
         total: { label: 'Total', threshold: 2, alertAtThreshold: true },
@@ -51,21 +49,20 @@
         flashUs: 'FlashscoreUSA / bet365.us',
         fanatics: 'FlashscoreUSA / Fanatics',
         mgm: 'FlashscoreUSA / BetMGM.us',
+        betano: 'Flashscore / Betano.pe',
         fox: 'FOX Sports',
         espn: 'ESPN / DraftKings',
         flash: 'FlashscoreUSA / bet365',
         bwin: 'FlashscoreUSA / bwin',
         wh: 'FlashscoreUSA / William Hill'
     };
-    const SOURCE_KEYS = {
-        ft: ['dk', 'oneXBet', 'flashUs', 'fanatics', 'mgm', 'fox'],
-        h1: ['dk', 'flashUs', 'fanatics', 'mgm']
-    };
+    const SOURCE_KEYS = ['dk', 'oneXBet', 'flashUs', 'fanatics', 'mgm', 'betano'];
     const SOURCE_VOTE_KEYS = {
-        dk: 'draftkings', oneXBet: '1xbet', flashUs: 'bet365', fanatics: 'fanatics', mgm: 'fanatics'
+        dk: 'draftkings', oneXBet: '1xbet', flashUs: 'bet365', fanatics: 'fanatics', mgm: 'fanatics', betano: 'betano'
     };
+    const EXPECTED_BOOKS = new Set(Object.values(SOURCE_VOTE_KEYS)).size;
     const US_ODDS_REGION = {projectId: '130', geoIpCode: 'US', geoIpSubdivisionCode: 'USNJ'};
-    const ONE_X_BET_REGION = {projectId: '2', geoIpCode: 'MX', geoIpSubdivisionCode: ''};
+    const PERU_ODDS_REGION = {projectId: '2', geoIpCode: 'PE', geoIpSubdivisionCode: ''};
     const FLASH_TEAM_ALIASES = new Map([
         ['saint johns ny', 'saint johns'],
         ['nebraska o', 'omaha']
@@ -99,8 +96,7 @@
     const ncaab = {
         section: /^(?:COLLEGE BASKETBALL|NCAAB|NCAA(?: D-I)?)$/i,
         espn: loadEspn,
-        flash: loadFlash,
-        fox: loadFox
+        flash: loadFlash
     };
     const sports = { BASKETBALL: [ncaab] };
     const state = {
@@ -350,13 +346,6 @@
         return best;
     }
 
-    function flipOdds(odds, order) {
-        return order[0] === 0 ? { ...odds } : {
-            spread: isNumber(odds.spread) ? -odds.spread : null, total: odds.total,
-            money0: odds.money1, money1: odds.money0
-        };
-    }
-
     function bestBalancedPair(first, second, inverse = false, wholeHalfOnly = false) {
         const pairs = first.flatMap(a => second.flatMap(b => {
             const x = number(a.handicap?.value);
@@ -400,16 +389,27 @@
         return request(`https://global.ds.lsapp.eu/odds/pq_graphql?${params}`);
     }
 
+    function requireMoneylinePair(odds) {
+        if (!isNumber(odds.money0) || !isNumber(odds.money1)) odds.money0 = odds.money1 = null;
+        return odds;
+    }
+
+    function parsePeruFlashQuotes(payload, teams, id) {
+        const quotes = {};
+        for (const [key, bookmaker] of [['oneXBet', '1xBet'], ['betano', 'Betano.pe']]) {
+            const ft = requireMoneylinePair(parseFlashOdds(payload, teams, 'FULL_TIME_OVER_TIME', bookmaker));
+            const h1 = requireMoneylinePair(parseFlashOdds(payload, teams, 'FIRST_HALF', bookmaker));
+            quotes[key] = {id, odds: {...ft, ...asHalf(h1)}};
+        }
+        return quotes;
+    }
+
     async function flashQuote(match) {
         const id = match.event.id;
         const teams = match.order.map(index => match.event.teams[index].participantId);
         const feeds = [
             ['FlashscoreUSA', loadFlashOdds(id, US_ODDS_REGION).then(payload => parseUsFlashQuotes(payload, teams, id))],
-            ['Flashscore / 1xBet', loadFlashOdds(id, ONE_X_BET_REGION).then(payload => {
-                const odds = parseFlashOdds(payload, teams, 'FULL_TIME_OVER_TIME', '1xBet');
-                if (!isNumber(odds.money0) || !isNumber(odds.money1)) odds.money0 = odds.money1 = null;
-                return { oneXBet: { id, odds } };
-            })]
+            ['Flashscore Perú', loadFlashOdds(id, PERU_ODDS_REGION).then(payload => parsePeruFlashQuotes(payload, teams, id))]
         ];
         const replies = await Promise.allSettled(feeds.map(([, promise]) => promise));
         const quotes = {};
@@ -435,11 +435,8 @@
                 ft.total ??= game.total;
             }
             if (key === 'fanatics') {
-                for (const period of [ft, h1]) {
-                    if (!isNumber(period.money0) || !isNumber(period.money1)) {
-                        period.money0 = period.money1 = null;
-                    }
-                }
+                requireMoneylinePair(ft);
+                requireMoneylinePair(h1);
             }
             quotes[key] = {id, odds: {...ft, ...asHalf(h1)}};
         }
@@ -448,33 +445,6 @@
             if (isNumber(quotes.fanatics.odds[field])) delete quotes.mgm.odds[field];
         }
         return quotes;
-    }
-
-    async function loadFox() {
-        const url = `https://api.foxsports.com/bifrost/v1/cbk/league/odds?api-version=1.1&apikey=${FOX_WEB_KEY}`;
-        const payload = await request(url);
-        if (!Array.isArray(payload.sectionList)) throw new Error('Formato de cuotas inesperado');
-        return deduplicate(payload.sectionList.flatMap(section => (section.modules ?? []).flatMap(module => {
-            if (module.type !== 'six-pack') return [];
-            const model = module.model;
-            const rows = model?.odds?.rows;
-            if (rows?.length !== 2) return [];
-            const columns = (model.odds.columnHeaders ?? []).map(normalized);
-            const [spreadIndex, moneyIndex, totalIndex] = ['spread', 'to win', 'total'].map(key => columns.indexOf(key));
-            const value = (row, index) => rows[row].values?.[index]?.odds;
-            const total0 = number(String(value(0, totalIndex) ?? '').replace(/^[ou]\s*/i, ''));
-            const total1 = number(String(value(1, totalIndex) ?? '').replace(/^[ou]\s*/i, ''));
-            const spread0 = line(value(0, spreadIndex));
-            const spread1 = line(value(1, spreadIndex));
-            return [{
-                id: String(model.contentUri ?? '').split('/').pop(), start: Date.parse(model.eventTime),
-                pre: Number(model.eventStatus) === 2,
-                teams: rows.map(row => ({ names: aliases(row.fullText, row.text) })),
-                odds: { spread: isNumber(spread0) && isNumber(spread1) && spread0 === -spread1 ? spread0 : null,
-                    total: total0 === total1 ? total0 : null,
-                    money0: validMoney(money(value(0, moneyIndex))), money1: validMoney(money(value(1, moneyIndex))) }
-            }];
-        })));
     }
 
     function favorite(odds) {
@@ -491,10 +461,9 @@
         const moneyline = base.startsWith('money');
         const hasRoverLine = isNumber(rv);
         const showExternalOnly = period === 'h1' || moneyline;
-        const allowed = SOURCE_KEYS[period];
         const seenVotes = new Set();
         // Fanatics and its BetMGM fallback share one vote.
-        const entries = allowed.flatMap(source => {
+        const entries = SOURCE_KEYS.flatMap(source => {
             const odds = sources[source]?.odds;
             if (!odds) return [];
             const value = odds[field];
@@ -666,7 +635,6 @@
         status.textContent = 'Verificando NCAAB…';
         runButton.setAttribute('aria-busy', 'true');
         const startedAt = Date.now();
-        let foxUnavailable = false;
         try {
             const contexts = new Map(await Promise.all([...new Set(rows.map(row => row.profile))]
                 .map(async profile => [profile, await readSources(profile, startedAt)])));
@@ -677,27 +645,12 @@
                 const matches = [espn, flash].filter(Boolean);
                 if (matches.some(match => !match.event.pre || match.event.start <= startedAt)) return null;
                 const quotes = flash ? await flashQuote(flash) : {};
-                let findings = assessAll(row, quotes);
-                if (findings.some(item => periodOf(item.field) === 'ft' && isNumber(item.rover) && ['review', 'missing'].includes(item.level))) {
-                    context.fox ??= row.profile.fox().catch(error => {
-                        foxUnavailable = true;
-                        console.warn('[Verificador de Lineas] FOX', error);
-                        return [];
-                    });
-                    const fox = matchEvent(row, await context.fox, startedAt, 'fox', espn);
-                    if (fox && !fox.event.pre) return null;
-                    if (fox) {
-                        matches.push(fox);
-                        quotes.fox = { id: fox.event.id, odds: flipOdds(fox.event.odds, fox.order) };
-                        findings = assessAll(row, quotes);
-                    }
-                }
                 const start = matches[0]?.event.start ?? null;
                 if (start && matches.some(match => match.event.start <= Date.now())) return null;
                 const record = {
                     key: `${row.id}|${start ?? easternDate(startedAt)}`,
                     roverId: row.id, roverTime: row.time, teams: row.teams.map(({ id, name }) => ({ id, name })),
-                    scheduledAt: start, observedAt: Date.now(), rover: row.odds, quotes, findings
+                    scheduledAt: start, observedAt: Date.now(), rover: row.odds, quotes, findings: assessAll(row, quotes)
                 };
                 record.signature = fingerprint(record);
                 return record;
@@ -731,7 +684,6 @@
             state.current = new Map(current.map(record => [record.roverId, record]));
             notifyAlerts(alerts);
             const failed = [...new Set([...contexts.values()].flatMap(context => context.errors))];
-            if (foxUnavailable) failed.push('FOX');
             state.checkedAt = Date.now();
             const warnings = [
                 failed.length ? `Sin respuesta de ${failed.join(', ')}` : '',
@@ -783,10 +735,8 @@
         const market = (moneyline ? 'ML' : base === 'spread' ? 'Spread' : 'Total') + ' ' + period.toUpperCase();
         const reversal = entries.some(entry => entry.exceeds && entry.reversed);
         const showInversion = reversal && level !== 'confirmed';
-        const outliers = entries.filter(entry => entry.exceeds &&
+        const evidence = entries.filter(entry => entry.counted && entry.exceeds &&
             (showInversion ? entry.reversed : level !== 'confirmed' || (!entry.reversed && Math.sign(entry.delta) === item.sign)));
-        const books = outliers.filter(entry => entry.counted);
-        const evidence = books.length ? books : outliers;
         const range = (key, format) => {
             const values = evidence.map(entry => entry[key]);
             const low = Math.min(...values), high = Math.max(...values);
@@ -804,13 +754,12 @@
         const team = base === 'total' ? '' : record.teams[base === 'money1' ? 1 : 0].name + ' · ';
         const body = [team + 'Rover ' + displayValue(field, item.rover)];
         if (evidence.length) {
-            const label = books.length === 1 ? '1 casa en ' : books.length > 1 ? books.length + ' casas en ' : 'FOX ';
+            const label = evidence.length === 1 ? '1 casa en ' : evidence.length + ' casas en ';
             body.push(label + range('value', value => displayValue(field, value)));
         }
         if (reversal && level === 'confirmed') body.push('Posible inversión en otra fuente');
         else if (showInversion && booksBackingRover(record, item)) body.push('Casas divididas');
-        const expected = new Set(SOURCE_KEYS[period].map(source => SOURCE_VOTE_KEYS[source]).filter(Boolean)).size;
-        const missing = expected - entries.filter(entry => entry.counted).length;
+        const missing = EXPECTED_BOOKS - entries.filter(entry => entry.counted).length;
         if (missing > 0) body.push(missing === 1 ? 'Falta 1 casa' : 'Faltan ' + missing + ' casas');
         else if (record.findings.some(missingWithRoverLine)) body.push('Otros datos incompletos');
         return { title, text: record.teams.map(team => team.name).join(' vs. ') + '\n' + body.join(' · ') };
@@ -1102,7 +1051,7 @@
             for (const view of group.inversions || []) if (view.period === period) content.append(makeInversion(group, view));
             content.append(makeMarketTable(group, period));
             if (period === 'ft') content.append(ui('p', 'tw-m-0 tw-px-3 tw-py-2 tw-text-xs tw-text-slate-500',
-                '1xBet compara el juego completo con prórroga. FOX se muestra como referencia. BetMGM cubre los mercados sin cuota comparable de Fanatics.'));
+                'Betano y 1xBet comparan líneas de juego completo con prórroga. BetMGM cubre los mercados sin cuota comparable de Fanatics.'));
             if (period === 'h1') content.append(ui('p', 'tw-m-0 tw-px-3 tw-py-2 tw-text-xs tw-text-slate-500',
                 'BetMGM cubre los mercados sin cuota comparable de Fanatics. Moneyline se compara cuando Rover publica esa línea.'));
         };
@@ -1121,7 +1070,7 @@
     }
 
     function makeMarketTable(group, period) {
-        const keys = SOURCE_KEYS[period].filter(key => key !== 'mgm');
+        const keys = SOURCE_KEYS.filter(key => key !== 'mgm');
         const scroll = ui('div', 'tw-overflow-x-auto');
         const table = ui('table', 'tw-w-full tw-border-collapse tw-text-xs tw-tabular-nums tw-text-left');
         table.setAttribute('aria-label', 'Mercados discrepantes de ' + group.teams.map(t => t.name).join(' vs. '));
@@ -1150,7 +1099,6 @@
                 const cell = ui('td', 'tw-px-3 tw-py-2 tw-whitespace-nowrap ' + (entry?.exceeds ? 'tw-font-semibold ' + tones[flag.level].value : 'tw-text-slate-700'), displayValue(flag.field, entry?.value));
                 if (key === 'fanatics' && entry) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', SOURCES[entry.source].split(' / ')[1]));
                 else if (entry?.duplicate) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', 'Misma casa · no cuenta'));
-                else if (key === 'fox' && entry) cell.append(ui('div', 'tw-text-xs tw-font-normal tw-text-slate-500', 'Referencia'));
                 if (entry?.exceeds) {
                     cell.append(ui('div', 'tw-text-xs tw-font-normal', 'Δ ' + (entry.delta > 0 ? '+' : '') + Number(entry.delta.toFixed(2))));
                     cell.title = 'Diferencia respecto a Rover';
@@ -1284,13 +1232,12 @@
                     game.teams[0]?.id, game.teams[0]?.name, game.teams[1]?.id, game.teams[1]?.name,
                     ...marketColumns.map(field => game.raw[field] ?? '')])
             ]);
-            const activeSources = [...new Set(Object.values(SOURCE_KEYS).flat())];
             appendSheet(book, 'Discrepancias', [
-                ['Observación NY', 'Rover ID', 'Equipo 1', 'Equipo 2', 'Mercado', 'Rover', 'Estado', 'Inversión del favorito', ...activeSources.map(source => SOURCES[source])],
+                ['Observación NY', 'Rover ID', 'Equipo 1', 'Equipo 2', 'Mercado', 'Rover', 'Estado', 'Inversión del favorito', ...SOURCE_KEYS.map(source => SOURCES[source])],
                 ...current.flatMap(record => record.findings.filter(item => ['review', 'confirmed'].includes(item.level))
                     .map(item => [timeLabel(record.observedAt), record.roverId, ...record.teams.map(team => team.name),
                         MARKETS[item.field].label, item.rover, item.level === 'confirmed' ? 'Confirmada' : 'Por revisar',
-                        item.reversed ? 'Sí' : '', ...activeSources.map(source =>
+                        item.reversed ? 'Sí' : '', ...SOURCE_KEYS.map(source =>
                             item.entries.find(entry => entry.source === source)?.value ?? '')]))
             ]);
             appendSheet(book, 'Fuentes', [
@@ -1389,7 +1336,7 @@
     const heading = ui('div', 'tw-min-w-0');
     const title = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
     title.append(ui('h2', 'tw-m-0 tw-text-base tw-font-bold tw-text-slate-900', 'Verificador de Lineas'),
-        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.16'));
+        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.17'));
     title.firstChild.id = 'rs-vl-title';
     heading.append(title, ui('div', 'tw-mt-1 tw-text-xs tw-text-slate-500', 'NCAAB · FT + H1 · Pregame · Cada 5 min'));
     const actions = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
