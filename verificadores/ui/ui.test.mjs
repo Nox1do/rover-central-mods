@@ -474,6 +474,55 @@ test('Firefox: límites de Moneyline, Spread y Total en FT y H1', async () => {
   }
 });
 
+test('Firefox: H1 spread alternatives cannot stand in for a missing main line', async () => {
+  const browser = await firefox.launch({headless: true});
+  try {
+    const page = await browser.newPage();
+    await page.route('https://roversport.net/**', route => route.fulfill({contentType: 'text/html', body: fixture}));
+    await page.goto('https://roversport.net/old.php');
+    await page.evaluate(() => {
+      window.GM_getResourceText = () => '{}';
+      window.GM_notification = () => {};
+      window.GM_xmlhttpRequest = () => { throw Error('Unexpected network'); };
+    });
+    const marker = '    let renderScheduled = false;';
+    await page.addScriptTag({content: built.replace(marker,
+      'window.testUI={parsePeruFlashQuotes,assessAll}; state.lastStarted=Date.now();\n' + marker)});
+    const result = await page.evaluate(() => {
+      const {parsePeruFlashQuotes, assessAll} = window.testUI;
+      const spread = (bookmakerId, bettingScope, pairs) => ({
+        bookmakerId, bettingScope, bettingType: 'ASIAN_HANDICAP',
+        odds: pairs.flatMap(([line, first, second, active = true]) => [
+          {eventParticipantId: 'idaho', value: first, handicap: {value: line}, active},
+          {eventParticipantId: 'colorado', value: second, handicap: {value: -line}, active}
+        ])
+      });
+      const parse = odds => parsePeruFlashQuotes({data: {findOddsByEventId: {
+        settings: {bookmakers: [{bookmaker: {id: 417, name: '1xBet'}}, {bookmaker: {id: 660, name: 'Betano.pe'}}]},
+        odds
+      }}}, ['idaho', 'colorado'], 'rmmI3TUI');
+      const quotes = parse([
+        spread(417, 'FIRST_HALF', [[0, 1.87, 1.83, false], [-2.5, 2.38, 1.53], [3.5, 1.44, 2.62], [-5.5, 3.2, 1.3]]),
+        spread(660, 'FIRST_HALF', [[-1.5, 2.12, 1.7], [1.5, 1.67, 2.18], [-2.5, 2.37, 1.57]]),
+        spread(417, 'FULL_TIME_OVER_TIME', [[2.5, 1.53, 2.38], [-3.5, 2.62, 1.44]])
+      ]);
+      const rover = {h1spread: 0.5};
+      const finding = assessAll({odds: rover}, {...quotes, dk: {odds: rover}, flashUs: {odds: rover},
+        mgm: {odds: rover}}).find(item => item.field === 'h1spread');
+      return {
+        blocked: [quotes.oneXBet.odds.h1spread, quotes.betano.odds.h1spread],
+        status: finding.level, reversal: finding.reversed,
+        activeMain: parse([spread(417, 'FIRST_HALF', [[-2.5, 2.38, 1.53], [0, 1.87, 1.83]])]).oneXBet.odds.h1spread,
+        singleLine: parse([spread(417, 'FIRST_HALF', [[0.5, 1.65, 2.1]])]).oneXBet.odds.h1spread,
+        fullTime: quotes.oneXBet.odds.spread
+      };
+    });
+    assert.deepEqual(result, {blocked: [null, null], status: 'ok', reversal: false, activeMain: 0, singleLine: 0.5, fullTime: 2.5});
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Firefox: H1 isolated from FT, independent sources, tabs, missing Rover moneyline, notifications and threshold', async () => {
   const browser=await firefox.launch({headless:true});
   try {

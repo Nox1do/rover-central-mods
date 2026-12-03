@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rs - Verificador de Lineas
 // @namespace    noe/roversport/verificadores
-// @version      0.0.17
+// @version      0.0.18
 // @description  Verifica Spread, Total y Moneyline FT/H1 pregame de NCAAB en Rover y exporta las líneas a Excel.
 // @author       noeg
 // @match        https://roversport.net/old.php*
@@ -30,6 +30,7 @@
     const INTERVAL = 5 * MINUTE;
     const RETENTION = 30 * DAY;
     const MAX_START_DRIFT = 20;
+    const MAX_H1_SPREAD_PROBABILITY_GAP = 0.10;
     const ZONE = 'America/New_York';
     const FEED_SIGNATURE = 'SW9D1eZo';
     const MARKETS = {
@@ -346,17 +347,23 @@
         return best;
     }
 
-    function bestBalancedPair(first, second, inverse = false, wholeHalfOnly = false) {
+    function bestBalancedPair(first, second, inverse = false, firstHalf = false) {
         const pairs = first.flatMap(a => second.flatMap(b => {
             const x = number(a.handicap?.value);
             const y = number(b.handicap?.value);
             const p = number(a.value);
             const q = number(b.value);
-            if (x === null || y === null || p === null || q === null || p <= 1 || q <= 1 || x !== (inverse ? -y : y) || (wholeHalfOnly && !Number.isInteger(x * 2))) return [];
-            return [{ line: x, balance: Math.abs(1 / p - 1 / q) }];
+            if (x === null || y === null || p === null || q === null || p <= 1 || q <= 1 || x !== (inverse ? -y : y) || (firstHalf && !Number.isInteger(x * 2))) return [];
+            return [{ line: x, balance: Math.abs(1 / p - 1 / q), probabilityGap: Math.abs(p - q) / (p + q) }];
         }));
-        pairs.sort((a, b) => a.balance - b.balance || Math.abs(a.line) - Math.abs(b.line) || a.line - b.line);
-        return pairs[0]?.line ?? null;
+        // Flashscore does not label the main line. For H1 spread ladders, require
+        // both sides to fall within 45–55% after removing the bookmaker margin.
+        const needsMainLineCheck = firstHalf && inverse && new Set(pairs.map(pair => pair.line)).size > 1;
+        const comparable = needsMainLineCheck
+            ? pairs.filter(pair => pair.probabilityGap <= MAX_H1_SPREAD_PROBABILITY_GAP + Number.EPSILON)
+            : pairs;
+        comparable.sort((a, b) => a.balance - b.balance || Math.abs(a.line) - Math.abs(b.line) || a.line - b.line);
+        return comparable[0]?.line ?? null;
     }
 
     function parseFlashOdds(payload, participants, scope = 'FULL_TIME_OVER_TIME', bookmakerName = 'bet365.us') {
@@ -1336,7 +1343,7 @@
     const heading = ui('div', 'tw-min-w-0');
     const title = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');
     title.append(ui('h2', 'tw-m-0 tw-text-base tw-font-bold tw-text-slate-900', 'Verificador de Lineas'),
-        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.17'));
+        ui('span', 'tw-rounded-full tw-bg-slate-100 tw-px-2 tw-py-0.5 tw-text-xs tw-font-medium tw-text-slate-600', '0.0.18'));
     title.firstChild.id = 'rs-vl-title';
     heading.append(title, ui('div', 'tw-mt-1 tw-text-xs tw-text-slate-500', 'NCAAB · FT + H1 · Pregame · Cada 5 min'));
     const actions = ui('div', 'tw-flex tw-flex-wrap tw-items-center tw-gap-2');

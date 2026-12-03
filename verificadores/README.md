@@ -1,4 +1,4 @@
-# Verificador de Lineas 0.0.17
+# Verificador de Lineas 0.0.18
 
 Userscript para Firefox y Tampermonkey en la [página pública de líneas de Rover](https://roversport.net/old.php).
 
@@ -20,7 +20,7 @@ La confirmación requiere al menos dos casas y una mayoría de cuotas comparable
 
 El cruce utiliza los códigos de Rover de ambos equipos y la hora de inicio en Nueva York. Flashscore prioriza los IDs fijos del [mapa versionado de 365 equipos](versions/0.0.12/ncaab-teams.json). Si falta un ID, el nombre o un alias permite vincular un cruce único. Si dos IDs conocidos se contradicen, se descarta ese candidato. Los IDs de participantes del partido conservan el orden correcto de las cuotas.
 
-En Flashscore se prioriza `FULL_TIME_OVER_TIME` para FT. Para el Spread y el Total de DraftKings y Fanatics también se acepta `FULL_TIME` del catálogo de Nueva Jersey para sus líneas de juego completo. Moneyline de 1xBet, Betano.pe y Fanatics requiere dos cuotas válidas del mismo período. Si hay varias líneas con ambos lados activos, se toma la pareja con los precios más equilibrados. [Reglas de Fanatics en Nueva Jersey](https://sportsbook.fanatics.com/legal/nj/house-rules/)
+En Flashscore se prioriza `FULL_TIME_OVER_TIME` para FT. Para el Spread y el Total de DraftKings y Fanatics también se acepta `FULL_TIME` del catálogo de Nueva Jersey para sus líneas de juego completo. Moneyline de 1xBet, Betano.pe y Fanatics requiere dos cuotas válidas del mismo período. Si hay varias líneas con ambos lados activos, se toma la pareja comparable con los precios más equilibrados. En Spread H1 con varias líneas activas, cada lado debe tener entre 45 % y 55 % de probabilidad implícita al quitar el margen de la casa. Si ninguna pareja cumple, se muestra — y esa casa queda fuera de la comparación de ese mercado. [Reglas de Fanatics en Nueva Jersey](https://sportsbook.fanatics.com/legal/nj/house-rules/)
 
 ## Descargar Lineas
 
@@ -68,6 +68,8 @@ FlashscoreUSA consulta el catálogo US/NJ (`projectId=130`, `geoIpCode=US`, `geo
 Dos controles compactos de solo icono junto a Eventos y resultados expanden o contraen los detalles de todos los eventos del filtro activo. Conservan el estado de los eventos fuera del filtro y la pestaña FT/H1 seleccionada. Los controles se deshabilitan cuando no hay eventos que expandir o contraer y tienen nombres accesibles y tooltips.
 
 ## Versiones
+
+- **0.0.18** — Descarta las alternativas de Spread H1 demasiado desequilibradas cuando Flashscore ofrece varias líneas activas sin identificar una principal.
 
 - **0.0.17** — Sustituye FOX Sports por Betano.pe en FT y H1. Añade 1xBet a H1 y consulta ambas casas en la misma respuesta de Flashscore Perú.
 
