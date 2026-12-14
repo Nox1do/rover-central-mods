@@ -1,5 +1,9 @@
 # Cambios de Event linker
 
+## 0.0.12
+
+- Filtra las carteleras de ESPN por la fecha del editor en hora de Nueva York. En CFB, evita mezclar partidos de distintos días cuando ESPN devuelve toda la temporada de bowls.
+
 ## 0.0.11
 
 - Detecta IBB en Central y muestra su calendario de EuroLeague desde Flashscore.

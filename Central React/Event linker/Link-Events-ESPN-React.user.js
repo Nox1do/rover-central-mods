@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Link Events ESPN React
 // @namespace    https://roversport.net/
-// @version      0.0.11
+// @version      0.0.12
 // @description  Busca y verifica enlaces de ESPN y Flashscore en el editor de eventos de Central React.
 // @author       noeg
 // @match        https://central.roversport.net/deportes/eventos/central
@@ -420,7 +420,8 @@
             capped ||= response.value.length >= limit;
             for (const event of response.value) {
                 const game = buildEspnGame(String(event?.id ?? ''), event?.competitions?.[0], event?.date, event?.status, sport);
-                if (game && !games.has(game.id)) games.set(game.id, game);
+                // ESPN puede devolver toda la temporada de bowls aunque se solicite un solo día.
+                if (game?.dateKey === date && !games.has(game.id)) games.set(game.id, game);
             }
         }
         return { games: [...games.values()], partial: responses.some(response => response.status === 'rejected'), capped };
